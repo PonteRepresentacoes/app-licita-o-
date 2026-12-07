@@ -88,7 +88,7 @@ legend{font-weight:800;padding:0 6px}
 <p class="note" id="st" style="color:#bdb9af"></p>
 </div></header>
 </div></header>
-<nav id="nav" hidden><a href="#painel" data-v="painel">Painel</a><a href="#licitacoes" data-v="licitacoes">Licitações</a><a href="#certidoes" data-v="certidoes">Certidões</a><a href="#oportunidades" data-v="oportunidades">Oportunidades PNCP</a></nav>
+<nav id="nav" hidden><a href="#painel" data-v="painel">Painel</a><a href="#licitacoes" data-v="licitacoes">Licitações</a><a href="#certidoes" data-v="certidoes">Certidões</a><a href="#oportunidades" data-v="oportunidades">Oportunidades PNCP</a><a href="#cotacao" data-v="cotacao">Cotação</a><a href="#precos" data-v="precos">Preços PNCP</a><a href="#fornecedores" data-v="fornecedores">Fornecedores</a></nav>
 <main class="band"><div class="wrap" id="main"><p class="sub">Carregando…</p></div></main>
 <dialog id="dlg"><form id="frm"></form></dialog>
 <script>
@@ -105,8 +105,8 @@ const DOCS=['CND Federal (Receita/PGFN)','CRF – FGTS','CNDT – Trabalhista','
 const CATALOGO=[['cnd_federal','CND Federal (Receita/PGFN)',1],['fgts','CRF – FGTS',1],['cndt','CNDT – Trabalhista',1],['estadual','CND Estadual',1],['municipal','CND Municipal',1],['falencia','Certidão de falência',1],['balanco','Balanço patrimonial',1],['crea','Registro CREA/CAU',1],['atestado','Atestado de capacidade técnica',1],['contrato_social','Contrato social / ato constitutivo',1],['cnpj','Cartão CNPJ',1],['inscricao','Inscrição estadual/municipal',1],['patrimonio','Capital social ou patrimônio líquido mínimo',0],['indices','Índices contábeis (LG, SG, LC)',0],['garantia','Garantia de proposta',0],['visita','Visita técnica ou declaração de vistoria',0],['sicaf','Cadastro no SICAF',1,'SICAF'],['declaracoes','Declarações (menor, reserva de cargos etc.)',0]];
 const catItem=k=>{const c=CATALOGO.find(x=>x[0]===k)||[k,k,0];return{chave:c[0],nome:c[1],certidao:c[2]?(c[3]||c[1]):null}};
 const UFS=['AC','AL','AM','AP','BA','CE','DF','ES','GO','MA','MG','MS','MT','PA','PB','PE','PI','PR','RJ','RN','RO','RR','RS','SC','SE','SP','TO'];
-const NUM=['valor_estimado','valor_proposto','valor_vencedor'];
-let L=[],C=[],O=[],X=[],DESC=new Set(),F={palavras:'',ufs:[],valor_min:0},COL={},EMP=null,user=null;
+const NUM=['valor_estimado','valor_proposto','valor_vencedor','numero','quantidade','valor_unit_estimado'];
+let L=[],C=[],O=[],X=[],FORN=[],IT=[],CT=[],PR=[],DESC=new Set(),F={palavras:'',ufs:[],valor_min:0},COL={},EMP=null,user=null;
 const sb=window.supabase&&window.CONFIG?supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_ANON_KEY):null;
 
 const parseD=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0)):null};
@@ -122,13 +122,17 @@ const err=(e,what)=>{status(`Não foi possível ${what}: ${e.message||e}`);conso
 
 /* ---------- dados ---------- */
 async function carregar(){
-  const [l,c,f,x]=await Promise.all([
+  const [l,c,f,x,fo,it,ct,pr]=await Promise.all([
     sb.from('licitacoes').select('*').eq('empresa_id',EMP.id),
     sb.from('certidoes').select('*').eq('empresa_id',EMP.id),
     sb.from('filtros').select('*').eq('empresa_id',EMP.id).maybeSingle(),
-    sb.from('exigencias').select('*').eq('empresa_id',EMP.id)]);
+    sb.from('exigencias').select('*').eq('empresa_id',EMP.id),
+    sb.from('fornecedores').select('*').eq('empresa_id',EMP.id).order('nome'),
+    sb.from('itens').select('*').eq('empresa_id',EMP.id),
+    sb.from('cotacoes').select('*').eq('empresa_id',EMP.id),
+    sb.from('cotacao_precos').select('cotacao_id,item_id,preco_unit').eq('empresa_id',EMP.id)]);
   if(l.error)return err(l.error,'carregar as licitações');
-  L=l.data;C=c.data||[];X=x.data||[];if(f.data)F=f.data;
+  L=l.data;C=c.data||[];X=x.data||[];FORN=fo.data||[];IT=it.data||[];CT=ct.data||[];PR=pr.data||[];if(f.data)F=f.data;
   await carregarOps();render();
 }
 async function carregarOps(){
@@ -142,7 +146,7 @@ async function carregarOps(){
   O=o.data;DESC=new Set((d.data||[]).map(x=>x.oportunidade_id));(k.data||[]).forEach(x=>COL[x.uf]=x);
 }
 async function save(tab,rec){
-  const r={...rec,empresa_id:EMP.id,atualizado_em:new Date().toISOString()};
+  const r={...rec,empresa_id:EMP.id};if(['licitacoes','certidoes'].includes(tab))r.atualizado_em=new Date().toISOString();
   for(const k in r)if(r[k]==='')r[k]=null;
   const q=r.id?sb.from(tab).update(r).eq('id',r.id):sb.from(tab).insert(r);
   const {error}=await q;if(error){err(error,'salvar');throw error}
@@ -239,13 +243,205 @@ function vOp(){
   <span class="pill ${urg(d)}">encerra ${rel(d)}</span></li>`}).join('')}</ul>${rows.length>300?'<p class="note">Mostrando os 300 que encerram primeiro. Refine as palavras-chave para ver menos.</p>':''}`:`<p class="empty">${O.length?'Nenhum edital aberto bate com as palavras-chave.':'Nenhum edital coletado ainda para esses estados. Clique em "Atualizar agora do PNCP".'}</p>`}`:`<p class="empty">Escolha pelo menos um estado e salve o filtro.</p>`}</div>`;
 }
 
+/* ---------- preços vencedores (PNCP) ---------- */
+const med=a=>{const s=a.filter(x=>x!=null&&!isNaN(x)).sort((x,y)=>x-y);if(!s.length)return null;const m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+const brl2=n=>n==null||isNaN(n)?'—':Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL',minimumFractionDigits:2,maximumFractionDigits:2});
+const pct=n=>n==null||isNaN(n)?'—':(n*100).toFixed(1).replace('.',',')+'%';
+const ufDe=l=>{const m=/\b([A-Z]{2})\s*$/.exec(String(l?.uf||'').toUpperCase());return m&&UFS.includes(m[1])?m[1]:null};
+let PQ={texto:'',uf:'',res:null,busy:false},HIST={};
+async function buscarPrecos(){
+  PQ.busy=true;render();
+  const {data,error}=await sb.rpc('preco_referencia',{texto:PQ.texto,uf_:PQ.uf||null,limite:150});
+  PQ.busy=false;if(error){err(error,'buscar preços');PQ.res=[]}else PQ.res=data;render();
+}
+async function carregarHist(){const {data}=await sb.from('coletas_resultados').select('*');HIST={};(data||[]).forEach(h=>HIST[h.uf]=h)}
+function vPrecos(){
+  const r=PQ.res,ufs=F.ufs.length?F.ufs:UFS;
+  const h=PQ.uf&&HIST[PQ.uf];
+  let resumo='';
+  if(r&&r.length){
+    const hom=r.map(x=>+x.valor_unit_homologado),des=r.filter(x=>x.valor_unit_estimado>0).map(x=>1-x.valor_unit_homologado/x.valor_unit_estimado);
+    const top=r.slice().sort((a,b)=>a.valor_unit_homologado-b.valor_unit_homologado)[0];
+    resumo=`<div class="kpis" style="background:var(--line);border-color:var(--line);margin:16px 0">${[[brl2(med(hom)),'preço campeão mediano (unitário)'],[brl2(top.valor_unit_homologado),'menor preço vencedor: '+top.fornecedor],[pct(med(des)),'desconto mediano sobre o estimado'],[r.length,'resultados parecidos em 12 meses']].map(k=>`<div class="kpi" style="background:var(--pan);color:var(--ink)"><b>${esc(k[0])}</b><span style="color:var(--mut)">${esc(k[1])}</span></div>`).join('')}</div>`;
+  }
+  return `<div class="view"><h2>Preço campeão no PNCP</h2>
+  <p class="note">Preços unitários que venceram licitações homologadas nos últimos 12 meses, para itens com descrição parecida. Confira sempre a unidade.</p>
+  <form id="pq" class="tools" style="margin-top:12px"><input name="texto" required placeholder="Ex.: concreto usinado fck 25 mpa" value="${esc(PQ.texto)}" style="max-width:none;flex:3 1 260px">
+  <select name="uf" aria-label="Estado"><option value="">Todos os estados</option>${ufs.map(u=>`<option${u===PQ.uf?' selected':''}>${u}</option>`).join('')}</select>
+  <button class="pri" type="submit"${PQ.busy?' disabled':''}>${PQ.busy?'Buscando…':'Buscar'}</button></form>
+  ${PQ.uf?`<p class="note">${h?.historico_ate?`Histórico de ${PQ.uf} coletado de ${fmtD(h.historico_desde)} até ${fmtD(h.historico_ate)}.`:`O histórico de 12 meses de ${PQ.uf} ainda não foi carregado.`} <button type="button" id="hist" data-uf="${PQ.uf}" style="min-height:36px">Carregar histórico de 12 meses de ${PQ.uf}</button></p>`:''}
+  ${resumo}
+  ${r?(r.length?`<div class="scroll"><table class="stack"><thead><tr><th>Item vencedor</th><th>Órgão</th><th>Data</th><th class="num">Qtd</th><th class="num">Estimado</th><th class="num">Preço campeão</th><th class="num">Desconto</th><th>Vencedor</th></tr></thead><tbody>
+  ${r.map(x=>`<tr style="cursor:default"><td>${esc(String(x.descricao).slice(0,160))}<div class="sub">${esc(x.unidade||'')}</div></td><td>${esc(x.orgao)}<div class="sub">${esc(x.municipio)}/${esc(x.uf)}</div></td><td style="white-space:nowrap">${fmtD(x.data_resultado)}</td><td class="num">${esc(x.quantidade??'')}</td><td class="num">${brl2(x.valor_unit_estimado)}</td><td class="num"><b>${brl2(x.valor_unit_homologado)}</b></td><td class="num">${x.valor_unit_estimado>0?pct(1-x.valor_unit_homologado/x.valor_unit_estimado):'—'}</td><td>${esc(x.fornecedor)}</td></tr>`).join('')}</tbody></table></div>`:`<p class="empty">Nenhum resultado parecido${PQ.uf?' em '+PQ.uf:''}. Tente palavras mais gerais${PQ.uf&&!h?.historico_ate?' ou carregue o histórico do estado':''}.</p>`):''}</div>`;
+}
+async function carregarHistorico(btn,uf){
+  btn.disabled=true;
+  for(let i=0;i<8;i++){
+    btn.textContent=`Carregando ${uf}… etapa ${i+1}`;
+    const {data,error}=await sb.functions.invoke('coletar-resultados',{body:{uf,dias:365}});
+    if(error){err(error,'carregar o histórico');break}
+    status(`Histórico ${uf}: ${data.descobertas??0} compras encontradas, ${data.itens} preços gravados, ${data.na_fila} compras na fila (seguem sendo processadas a cada 10 minutos).`);
+    if(data.completo)break;
+  }
+  await carregarHist();render();
+}
+
+/* ---------- fornecedores ---------- */
+function vForn(){
+  return `<div class="view"><div class="tools"><button class="pri" id="novoF">+ Novo fornecedor</button></div>
+  ${FORN.length?`<table class="stack"><thead><tr><th>Fornecedor</th><th>Contato</th><th>E-mail / telefone</th><th>Fornece</th><th>Cotações</th></tr></thead><tbody>
+  ${FORN.map(f=>`<tr data-forn="${esc(f.id)}"><td><b>${esc(f.nome)}</b><div class="sub">${esc(f.cnpj||'')}</div></td><td>${esc(f.contato||'—')}</td><td>${esc(f.email||'')}<div class="sub">${esc(f.telefone||'')}</div></td><td>${esc(f.categorias||'')}</td><td>${CT.filter(c=>c.fornecedor_id===f.id).length}</td></tr>`).join('')}</tbody></table>`:`<p class="empty">Nenhum fornecedor cadastrado. Cadastre usinas, lojas de material e locadoras para pedir preço nas cotações.</p>`}</div>`;
+}
+function openForn(f){
+  kind='fornecedores';editing=f?{...f}:{};const e=editing;
+  $('#frm').innerHTML=`<h2>${f?'Editar fornecedor':'Novo fornecedor'}</h2><div class="fg">
+  ${fld('nome','Nome',e.nome)}${fld('cnpj','CNPJ',e.cnpj)}${fld('contato','Contato',e.contato)}${fld('telefone','Telefone / WhatsApp',e.telefone)}
+  ${fld('email','E-mail',e.email,'email')}${fld('categorias','O que fornece',e.categorias)}
+  <label class="w"><span>Observações</span><textarea name="obs">${esc(e.obs||'')}</textarea></label></div>${acts(f)}`;
+  $('#dlg').showModal();
+}
+
+/* ---------- cotação ---------- */
+let curLic=null,REF={},REVISAO=null;
+const itensDe=id=>IT.filter(i=>i.licitacao_id===id).sort((a,b)=>(a.numero??1e9)-(b.numero??1e9));
+const preco=(cid,iid)=>PR.find(p=>p.cotacao_id===cid&&p.item_id===iid)?.preco_unit??null;
+function campeao(it,cots){let best=null;for(const c of cots){const p=preco(c.id,it.id);if(p>0&&(!best||p<best.p))best={p,c}}return best}
+async function buscarRefs(l){
+  const uf=ufDe(l);
+  for(const it of itensDe(l.id).slice(0,80)){
+    if(REF[it.id])continue;REF[it.id]={carregando:true};
+    const {data}=await sb.rpc('preco_referencia',{texto:it.descricao.slice(0,200),uf_:uf,limite:20});
+    const ok=(data||[]).filter(x=>x.similaridade>=0.35);
+    REF[it.id]={med:med(ok.map(x=>+x.valor_unit_homologado)),n:ok.length,unid:ok[0]?.unidade,uf};
+    if(location.hash==='#cotacao'&&curLic===l.id)render();
+  }
+}
+function vCot(){
+  const ativas=L.filter(l=>ACTIVE.includes(l.status));
+  const l=L.find(x=>x.id===curLic);
+  const pick=`<div class="tools"><select id="pickLic" aria-label="Licitação" style="max-width:none;flex:1 1 320px"><option value="">Escolha a licitação…</option>${ativas.map(x=>`<option value="${esc(x.id)}"${x.id===curLic?' selected':''}>${esc(x.edital||'')} · ${esc(x.orgao||'')} · ${esc(String(x.objeto||'').slice(0,60))}</option>`).join('')}</select></div>`;
+  if(!l)return `<div class="view"><h2>Cotação</h2>${pick}<p class="empty">Escolha uma licitação em andamento para montar a cotação.</p></div>`;
+  const its=itensDe(l.id),cots=CT.filter(c=>c.licitacao_id===l.id),fs=cots.map(c=>({c,f:FORN.find(f=>f.id===c.fornecedor_id)})).filter(x=>x.f);
+  const livres=FORN.filter(f=>!cots.some(c=>c.fornecedor_id===f.id));
+  const m=+(l.margem??20)/100;
+  let tot=0,totEst=0,acima=0,semPreco=0;
+  const linhas=its.map(it=>{const cp=campeao(it,cots);const pu=cp?cp.p*(1+m):null;if(pu!=null)tot+=pu*it.quantidade;else semPreco++;if(it.valor_unit_estimado)totEst+=it.valor_unit_estimado*it.quantidade;if(pu!=null&&it.valor_unit_estimado&&pu>it.valor_unit_estimado)acima++;return{it,cp,pu}});
+  return `<div class="view"><h2>Cotação</h2>${pick}
+  <p class="sub" style="margin:0 0 18px"><b>${esc(l.edital||'')}</b> · ${esc(l.orgao||'')} · ${esc(l.objeto||'')}</p>
+  <h2>1. Itens do edital</h2>
+  <div class="tools">${l.pncp_id?`<button type="button" id="impItens">${its.length?'Importar itens do PNCP de novo':'Importar itens do PNCP'}</button>`:''}<button type="button" id="novoItem">+ Item</button></div>
+  <h2 style="margin-top:22px">2. Fornecedores</h2>
+  <div class="tools">${livres.length?`<select id="addForn" aria-label="Fornecedor">${livres.map(f=>`<option value="${esc(f.id)}">${esc(f.nome)}</option>`).join('')}</select><button type="button" id="addCot">Pedir preço</button>`:''}<button type="button" id="novoF2">+ Novo fornecedor</button></div>
+  ${fs.length?`<ul class="due">${fs.map(({c,f})=>`<li style="cursor:default;grid-template-columns:minmax(0,1fr) auto"><div><div class="t">${esc(f.nome)}</div><div class="s">${esc(f.email||'')}${f.telefone?' · '+esc(f.telefone):''} · ${its.filter(i=>preco(c.id,i.id)>0).length}/${its.length} itens com preço${c.arquivo?' · orçamento: '+esc(c.arquivo.split('/').pop().replace(/^\d+-/,'')):''}</div></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><span class="pill ${c.status==='respondida'?'ok':c.status==='recusou'?'':'warm'}">${c.status==='respondida'?'Respondeu':c.status==='recusou'?'Não cotou':'Aguardando'}</span>
+  <button type="button" data-ped="${esc(c.id)}">Copiar pedido de preço</button>
+  <label class="pri" style="display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:6px;background:var(--acc);color:#fff;font-weight:700;cursor:pointer">Carregar orçamento (PDF ou Excel)<input type="file" data-up="${esc(c.id)}" accept=".pdf,.xlsx,.xls,.csv" hidden></label>
+  <button type="button" data-rmc="${esc(c.id)}" aria-label="Tirar da cotação">×</button></div></li>`).join('')}</ul>`:'<p class="empty">Adicione fornecedores para pedir preço.</p>'}
+  <h2 style="margin-top:22px">3. Comparação de preços</h2>
+  ${its.length?`<div class="scroll"><table><thead><tr><th>Item</th><th class="num">Qtd</th><th class="num">Estimado unit.</th><th class="num">Campeão PNCP${ufDe(l)?' '+ufDe(l):''}</th>${fs.map(({f})=>`<th class="num">${esc(f.nome.slice(0,22))}</th>`).join('')}<th>Campeão da cotação</th></tr></thead><tbody>
+  ${linhas.map(({it,cp})=>{const rf=REF[it.id];return `<tr style="cursor:default"><td style="min-width:220px"><b>${esc(it.numero??'')}</b> ${esc(String(it.descricao).slice(0,140))} <button type="button" data-edi="${esc(it.id)}" style="min-height:28px;padding:0 8px;font-size:13px">editar</button></td><td class="num">${esc(it.quantidade)} ${esc(it.unidade||'')}</td><td class="num">${brl2(it.valor_unit_estimado)}</td>
+  <td class="num">${!rf||rf.carregando?'<span class="sub">…</span>':rf.n?`<b>${brl2(rf.med)}</b><div class="sub">mediana de ${rf.n}${rf.unid?' · '+esc(rf.unid):''}</div>`:'<span class="sub">sem histórico</span>'}</td>
+  ${fs.map(({c})=>{const p=preco(c.id,it.id),win=cp&&cp.c.id===c.id;return `<td class="num" style="${win?'background:light-dark(#e2f0e2,#18301d)':''}"><input data-pr="${esc(c.id)}|${esc(it.id)}" type="number" min="0" step="0.01" inputmode="decimal" value="${p??''}" aria-label="Preço unitário" style="width:120px;text-align:right${win?';font-weight:800;border-color:var(--ok)':''}">${win?'<div><span class="pill ok">campeão</span></div>':''}</td>`}).join('')}
+  <td>${cp?`<b>${brl2(cp.p)}</b><div class="sub">${esc(FORN.find(f=>f.id===cp.c.fornecedor_id)?.nome||'')}${rf?.med&&cp.p>rf.med*1.1?' · <span style="color:var(--hot)">acima do campeão PNCP</span>':''}</div>`:'<span class="sub">sem preço</span>'}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="empty">Importe ou cadastre os itens para comparar preços.</p>'}
+  <h2 style="margin-top:22px">4. Proposta</h2>
+  ${its.length?`<div class="tools"><label style="display:flex;gap:8px;align-items:center;font-weight:700">Margem sobre o custo (%) <input id="margem" type="number" step="0.5" value="${esc(l.margem??20)}" style="width:110px"></label></div>
+  <div class="scroll"><table><thead><tr><th>Item</th><th class="num">Custo (campeão)</th><th class="num">Preço unit. proposto</th><th class="num">Total</th><th class="num">Estimado unit.</th></tr></thead><tbody>
+  ${linhas.map(({it,cp,pu})=>`<tr style="cursor:default"><td>${esc(it.numero??'')} ${esc(String(it.descricao).slice(0,90))}</td><td class="num">${brl2(cp?.p)}</td><td class="num"><b>${brl2(pu)}</b></td><td class="num">${pu!=null?brl2(pu*it.quantidade):'—'}</td><td class="num"${pu!=null&&it.valor_unit_estimado&&pu>it.valor_unit_estimado?' style="color:var(--hot);font-weight:700"':''}>${brl2(it.valor_unit_estimado)}</td></tr>`).join('')}
+  <tr style="cursor:default"><td><b>Total da proposta</b></td><td></td><td></td><td class="num"><b>${brl2(tot)}</b></td><td class="num">${brl2(totEst||null)}</td></tr></tbody></table></div>
+  <p class="note">${totEst?`Desconto sobre o estimado: <b>${pct(1-tot/totEst)}</b>. `:''}${acima?`<b style="color:var(--hot)">${acima} item(ns) acima do estimado do edital, o que pode desclassificar a proposta.</b> `:''}${semPreco?`${semPreco} item(ns) ainda sem preço de fornecedor.`:''}</p>
+  <div class="tools"><button type="button" class="pri" id="usarProp" data-v="${tot}">Usar ${brl2(tot)} como valor proposto</button><button type="button" id="copProp">Copiar proposta (planilha)</button></div>`:''}
+  </div>`;
+}
+function openItem(it){
+  kind='itens';editing=it?{...it}:{licitacao_id:curLic,quantidade:1};const e=editing;
+  $('#frm').innerHTML=`<h2>${it?'Editar item':'Novo item'}</h2><div class="fg">
+  ${fld('numero','Nº do item',e.numero,'number')}${fld('unidade','Unidade',e.unidade)}
+  <label class="w"><span>Descrição</span><textarea name="descricao" required>${esc(e.descricao||'')}</textarea></label>
+  ${fld('quantidade','Quantidade',e.quantidade,'number')}${fld('valor_unit_estimado','Valor unitário estimado (R$)',e.valor_unit_estimado,'number')}</div>${acts(it)}`;
+  $('#dlg').showModal();
+}
+function pedidoTexto(c){
+  const l=L.find(x=>x.id===c.licitacao_id),f=FORN.find(x=>x.id===c.fornecedor_id);
+  return `Olá${f?.contato?' '+f.contato:''}, tudo bem?\n\nA ${EMP.nome} está preparando proposta para a licitação ${l.edital||''} (${l.orgao||''}).\nPoderia nos enviar o seu orçamento com preço unitário dos itens abaixo, prazo de entrega e validade da proposta?\n\n`+
+    itensDe(l.id).map(i=>`${i.numero??'-'}. ${i.descricao} — ${i.quantidade} ${i.unidade||''}`).join('\n')+
+    `\n\n${l.sessao?'Precisamos da resposta antes de '+fmtD(l.sessao)+'.\n':''}Pode responder em PDF ou planilha Excel.\n\nObrigado!`;
+}
+
+/* leitura de planilhas: SheetJS carregado só quando preciso */
+let XLSXp=null;
+const xlsx=()=>XLSXp||(XLSXp=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=()=>ok(window.XLSX);s.onerror=()=>no(new Error('não carregou o leitor de planilhas'));document.head.appendChild(s)}));
+const tokens=t=>new Set(norm(t).replace(/[^a-z0-9 ]/g,' ').split(' ').filter(w=>w.length>2));
+const simil=(a,b)=>{const A=tokens(a),B=tokens(b);if(!A.size||!B.size)return 0;let n=0;A.forEach(w=>B.has(w)&&n++);return n/Math.min(A.size,B.size)};
+const numBR=v=>{if(typeof v==='number')return v;let s=String(v??'').replace(/[^\d,.-]/g,'');if(!s)return null;if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const n=parseFloat(s);return isNaN(n)?null:n};
+async function lerPlanilha(file,its){
+  const X=await xlsx();const wb=X.read(await file.arrayBuffer());
+  const out=[];
+  for(const nome of wb.SheetNames){
+    const rows=X.utils.sheet_to_json(wb.Sheets[nome],{header:1,raw:true,defval:''});
+    const hi=rows.findIndex(r=>r.some(c=>/descri|produto|material|servi/i.test(String(c)))&&r.some(c=>/pre[cç]o|valor|unit/i.test(String(c))));
+    if(hi<0)continue;
+    const h=rows[hi].map(c=>norm(c));
+    const cDesc=h.findIndex(c=>/descri|produto|material|servic/.test(c));
+    let cPreco=h.findIndex(c=>/(preco|valor).*unit|unit.*(preco|valor)|^unitario|v\.? ?unit/.test(c));
+    const cTot=h.findIndex(c=>/total/.test(c)),cQtd=h.findIndex(c=>/^qt|quant/.test(c));
+    if(cPreco<0)cPreco=h.findIndex(c=>/preco|valor/.test(c)&&!/total/.test(c));
+    const cNum=h.findIndex(c=>/^(item|n[o°º.]*|n\.? ?item|cod)/.test(c));
+    for(const r of rows.slice(hi+1)){
+      const d=String(r[cDesc]??'').trim();if(!d)continue;
+      let p=cPreco>=0?numBR(r[cPreco]):null;
+      if(!(p>0)&&cTot>=0&&cQtd>=0){const t=numBR(r[cTot]),q=numBR(r[cQtd]);if(t>0&&q>0)p=t/q}
+      if(!(p>0))continue;
+      const num=cNum>=0?parseInt(r[cNum]):NaN;
+      let it=its.find(i=>i.numero===num&&simil(i.descricao,d)>=0.2),cert='alta';
+      if(!it){let best=null,bs=0;for(const i of its){const s=simil(i.descricao,d);if(s>bs){bs=s;best=i}}if(bs>=0.3){it=best;cert=bs>=0.6?'alta':'media'}}
+      if(it&&!out.some(o=>o.item_id===it.id))out.push({item_id:it.id,preco_unit:Math.round(p*100)/100,texto_fornecedor:d,certeza:cert});
+    }
+  }
+  return out;
+}
+async function uploadOrcamento(input){
+  const file=input.files[0];if(!file)return;const c=CT.find(x=>x.id===input.dataset.up);if(!c)return;
+  const its=itensDe(c.licitacao_id);if(!its.length)return status('Importe ou cadastre os itens antes de carregar o orçamento.');
+  status('Enviando o orçamento…');
+  const caminho=`${EMP.id}/${c.id}/${Date.now()}-${file.name.replace(/[^\w.\-]+/g,'_')}`;
+  const up=await sb.storage.from('orcamentos').upload(caminho,file);
+  if(up.error)return err(up.error,'enviar o arquivo');
+  await sb.from('cotacoes').update({arquivo:caminho}).eq('id',c.id);c.arquivo=caminho;
+  let precos=[],extra='';
+  try{
+    if(/\.pdf$/i.test(file.name)){
+      status('Lendo o PDF… pode levar até 1 minuto.');
+      const {data,error}=await sb.functions.invoke('ler-orcamento',{body:{cotacao_id:c.id,caminho}});
+      if(error){let m=error.message;try{m=(await error.context.json()).erro||m}catch(e){}throw new Error(m)}
+      precos=data.precos;extra=[data.fornecedor,data.validade&&'validade '+data.validade].filter(Boolean).join(' · ');
+    }else{status('Lendo a planilha…');precos=await lerPlanilha(file,its)}
+  }catch(e){return err(e,'ler o orçamento')}
+  status('');REVISAO={c,precos,extra};abrirRevisao();
+}
+function abrirRevisao(){
+  const {c,precos,extra}=REVISAO,f=FORN.find(x=>x.id===c.fornecedor_id),its=itensDe(c.licitacao_id);
+  kind='revisao';editing=null;
+  $('#frm').innerHTML=`<h2>Conferir orçamento de ${esc(f?.nome||'')}</h2>
+  <p class="note">${precos.length} de ${its.length} itens encontrados${extra?' · '+esc(extra):''}. Confira e corrija antes de salvar.</p>
+  <div class="scroll"><table><thead><tr><th>Item do edital</th><th>Como está no orçamento</th><th class="num">Preço unit.</th></tr></thead><tbody>
+  ${its.map(i=>{const p=precos.find(x=>x.item_id===i.id);return `<tr style="cursor:default"><td>${esc(i.numero??'')} ${esc(String(i.descricao).slice(0,90))}</td><td>${p?esc(p.texto_fornecedor.slice(0,90))+(p.certeza!=='alta'?` <span class="pill warm">confira</span>`:''):'<span class="sub">não encontrado</span>'}</td><td class="num"><input name="p_${esc(i.id)}" type="number" min="0" step="0.01" value="${p?p.preco_unit:''}" style="width:120px;text-align:right"></td></tr>`}).join('')}
+  </tbody></table></div><div class="act"><span class="sp"></span><button type="button" id="bcan">Cancelar</button><button class="pri" type="submit">Salvar preços</button></div>`;
+  $('#dlg').showModal();
+}
+async function salvarPreco(cid,iid,v){
+  const r=v===''||v==null?await sb.from('cotacao_precos').delete().eq('cotacao_id',cid).eq('item_id',iid):await sb.from('cotacao_precos').upsert({empresa_id:EMP.id,cotacao_id:cid,item_id:iid,preco_unit:+v});
+  if(r.error)return err(r.error,'salvar o preço');
+  PR=PR.filter(p=>!(p.cotacao_id===cid&&p.item_id===iid));if(v!==''&&v!=null)PR.push({cotacao_id:cid,item_id:iid,preco_unit:+v});
+}
+
 function render(){
   if(!EMP)return;
   kpis();
-  const v=['painel','licitacoes','certidoes','oportunidades'].includes(location.hash.slice(1))?location.hash.slice(1):'painel';
+  const v=['painel','licitacoes','certidoes','oportunidades','cotacao','precos','fornecedores'].includes(location.hash.slice(1))?location.hash.slice(1):'painel';
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
   const foc=document.activeElement?.id,pos=foc==='q'?$('#q').selectionStart:null;
-  $('#main').innerHTML=v==='painel'?vPainel():v==='licitacoes'?vLic():v==='oportunidades'?vOp():vCert();
+  $('#main').innerHTML=v==='painel'?vPainel():v==='licitacoes'?vLic():v==='oportunidades'?vOp():v==='cotacao'?vCot():v==='precos'?vPrecos():v==='fornecedores'?vForn():vCert();
+  if(v==='cotacao'){const l=L.find(x=>x.id===curLic);if(l&&itensDe(l.id).some(i=>!REF[i.id]))buscarRefs(l)}
   if($('#fs'))$('#fs').value=fs;
   if(foc==='q'){$('#q').focus();$('#q').setSelectionRange(pos,pos)}
 }
@@ -267,7 +463,7 @@ function openLic(l){
   <fieldset><legend>Prazos</legend>${PRZ.map(p=>fld(p[0],p[1],e[p[0]],'datetime-local')).join('')}</fieldset>
   ${fld('vencedor','Vencedor (resultado)',e.vencedor)}${fld('valor_vencedor','Valor vencedor (R$)',e.valor_vencedor,'number')}
   <label class="w"><span>Observações</span><textarea name="obs">${esc(e.obs||'')}</textarea></label></div>
-  ${l?`<section id="ck">${vChecklist(l)}</section>`:'<p class="note">Salve a licitação para montar o checklist de documentos.</p>'}${acts(l)}`;
+  ${l?`<div class="tools" style="margin-top:14px"><button type="button" id="abrirCot">Abrir cotação desta licitação</button></div><section id="ck">${vChecklist(l)}</section>`:'<p class="note">Salve a licitação para montar o checklist de documentos.</p>'}${acts(l)}`;
   $('#dlg').showModal();
 }
 function vChecklist(l){
@@ -289,8 +485,17 @@ function openCert(c){
 }
 $('#frm').addEventListener('submit',async ev=>{
   ev.preventDefault();
+  if(kind==='revisao'){
+    const {c}=REVISAO,fd=new FormData(ev.target);
+    for(const [k,v] of fd){if(!k.startsWith('p_'))continue;const iid=k.slice(2),atual=preco(c.id,iid);const nv=v===''?null:+v;if(nv!==atual)await salvarPreco(c.id,iid,nv)}
+    await sb.from('cotacoes').update({status:'respondida'}).eq('id',c.id);c.status='respondida';
+    $('#dlg').close();status('Preços do orçamento salvos.');render();return;
+  }
   const fd=new FormData(ev.target),r={...editing};
   for(const [k,v] of fd)r[k]=NUM.includes(k)?(v===''?null:+v):String(v).trim();
+  if(kind==='fornecedores'&&!r.nome){ev.target.querySelector('[name=nome]').focus();return}
+  if(kind==='itens'&&!r.descricao){ev.target.querySelector('[name=descricao]').focus();return}
+  if(kind==='itens')delete REF[r.id];
   if(kind==='licitacoes'&&!r.orgao&&!r.edital){ev.target.querySelector('[name=orgao]').focus();return}
   delete r.criado_em;['edital_lido_em','edital_arquivo','edital_erro'].forEach(k=>delete r[k]);
   try{await save(kind,r);$('#dlg').close()}catch(e){}
@@ -301,6 +506,7 @@ $('#frm').addEventListener('change',async ev=>{
 });
 $('#frm').addEventListener('click',async ev=>{
   if(ev.target.id==='bcan')$('#dlg').close();
+  if(ev.target.id==='abrirCot'){curLic=editing.id;$('#dlg').close();location.hash='cotacao';render();return}
   if(ev.target.id==='ler'){const b=ev.target;b.disabled=true;b.textContent='Lendo o edital… pode levar até 1 minuto';
     const {data,error}=await sb.functions.invoke('analisar-edital',{body:{licitacao_id:editing.id}});
     if(error){let m=error.message;try{m=(await error.context.json()).erro||m}catch(e){}status('Leitura do edital: '+m)}else status(`Edital lido: ${data.encontradas.length} exigências encontradas.`);
@@ -324,6 +530,19 @@ $('#main').addEventListener('click',async ev=>{
   if(t.id==='nova')return openLic();
   if(t.id==='novaC')return openCert();
   if(t.id==='atu')return atualizarPNCP(t);
+  if(t.id==='novoF'||t.id==='novoF2')return openForn();
+  if(t.id==='hist')return carregarHistorico(t,t.dataset.uf);
+  if(t.id==='novoItem')return openItem();
+  if(t.dataset.edi){const it=IT.find(i=>i.id===t.dataset.edi);if(it)openItem(it);return}
+  if(t.id==='impItens'){t.disabled=true;t.textContent='Importando…';const {data,error}=await sb.functions.invoke('importar-itens',{body:{licitacao_id:curLic}});
+    if(error){let m=error.message;try{m=(await error.context.json()).erro||m}catch(e){}status('Itens: '+m)}else status(`${data.itens} itens importados do PNCP.`);await carregar();return}
+  if(t.id==='addCot'){const fid=$('#addForn').value;const {error}=await sb.from('cotacoes').insert({empresa_id:EMP.id,licitacao_id:curLic,fornecedor_id:fid,status:'pedido',enviado_em:new Date().toISOString()});if(error)return err(error,'adicionar o fornecedor');return carregar()}
+  if(t.dataset.ped){const c=CT.find(x=>x.id===t.dataset.ped);navigator.clipboard?.writeText(pedidoTexto(c)).then(()=>{t.textContent='Copiado! Cole no e-mail ou WhatsApp';setTimeout(()=>render(),2500)},()=>status('Não foi possível copiar.'));return}
+  if(t.dataset.rmc){if(!t.classList.contains('arm')){t.classList.add('arm','del');t.textContent='Confirmar';return}const {error}=await sb.from('cotacoes').delete().eq('id',t.dataset.rmc);if(error)return err(error,'remover');return carregar()}
+  if(t.id==='usarProp'){const l=L.find(x=>x.id===curLic);await save('licitacoes',{id:l.id,valor_proposto:Math.round(+t.dataset.v*100)/100}).catch(()=>{});status('Valor proposto atualizado na licitação.');return}
+  if(t.id==='copProp'){const l=L.find(x=>x.id===curLic),m=+(l.margem??20)/100,cots=CT.filter(c=>c.licitacao_id===l.id);
+    const linhas=itensDe(l.id).map(it=>{const cp=campeao(it,cots),pu=cp?Math.round(cp.p*(1+m)*100)/100:'';return [it.numero??'',it.descricao,it.unidade||'',it.quantidade,String(pu).replace('.',','),pu===''?'':String(Math.round(pu*it.quantidade*100)/100).replace('.',',')].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')});
+    navigator.clipboard?.writeText(['Item;Descrição;Unidade;Quantidade;Preço unitário;Total',...linhas].join('\n')).then(()=>{t.textContent='Copiado!';setTimeout(()=>t.textContent='Copiar proposta (planilha)',1500)},()=>status('Não foi possível copiar.'));return}
   if(t.id==='csv'){
     const cols=['orgao','edital','objeto','modalidade','portal','uf','link','status','responsavel','valor_estimado','valor_proposto','sessao','vencedor','valor_vencedor'];
     const csv=[cols.join(';'),...L.map(l=>cols.map(c=>'"'+String(c==='status'?stName(l.status):l[c]??'').replace(/"/g,'""')+'"').join(';'))].join('\n');
@@ -340,10 +559,12 @@ $('#main').addEventListener('click',async ev=>{
     const r=DESC.has(id)?await sb.from('oportunidades_descartadas').delete().eq('empresa_id',EMP.id).eq('oportunidade_id',id):await sb.from('oportunidades_descartadas').insert({empresa_id:EMP.id,oportunidade_id:id});
     if(r.error)return err(r.error,'atualizar');DESC.has(id)?DESC.delete(id):DESC.add(id);render();return;
   }
+  const fr=t.closest('[data-forn]');if(fr){const f=FORN.find(x=>x.id===fr.dataset.forn);if(f)openForn(f);return}
   const r=t.closest('[data-edit]');if(r){const l=L.find(x=>x.id===r.dataset.edit);if(l)openLic(l);return}
   const c=t.closest('[data-cert]');if(c){const x=C.find(y=>y.id===c.dataset.cert);if(x)openCert(x)}
 });
 $('#main').addEventListener('submit',async ev=>{
+  if(ev.target.id==='pq'){ev.preventDefault();const fd=new FormData(ev.target);PQ.texto=String(fd.get('texto')).trim();PQ.uf=fd.get('uf');return buscarPrecos()}
   if(ev.target.id!=='ff')return;ev.preventDefault();
   const fd=new FormData(ev.target),antes=F.ufs.join();
   const f={empresa_id:EMP.id,palavras:String(fd.get('palavras')).trim(),valor_min:fd.get('valor_min')===''?0:+fd.get('valor_min'),ufs:fd.getAll('uf'),atualizado_em:new Date().toISOString()};
@@ -356,6 +577,10 @@ $('#main').addEventListener('change',ev=>{
   if(s.dataset.st){const l=L.find(x=>x.id===s.dataset.st);if(l)save('licitacoes',{id:l.id,status:s.value}).catch(()=>{})}
   if(s.id==='fs'){fs=s.value;render()}
   if(s.id==='sof'){soFiltro=s.checked;render()}
+  if(s.id==='pickLic'){curLic=s.value||null;render()}
+  if(s.dataset.pr){const [cid,iid]=s.dataset.pr.split('|');salvarPreco(cid,iid,s.value).then(render)}
+  if(s.id==='margem'){const l=L.find(x=>x.id===curLic);l.margem=+s.value||0;sb.from('licitacoes').update({margem:l.margem}).eq('id',l.id).then(({error})=>error&&err(error,'salvar a margem'));render()}
+  if(s.dataset.up)uploadOrcamento(s);
   if(s.id==='vdes'){verDesc=s.checked;render()}
 });
 $('#main').addEventListener('input',ev=>{if(ev.target.id==='q'){q=ev.target.value;render()}});
@@ -405,7 +630,8 @@ async function iniciar2(){
   $('#tit').textContent='Licitações '+EMP.nome;
   $('#sum').innerHTML=`Editais, prazos, propostas e certidões em um só lugar. ${esc(user.email)} · <button class="out" id="sair">Sair</button>`;
   $('#nav').hidden=false;
-  await carregar();
+  if(F.ufs.length)PQ.uf=F.ufs[0];
+  await carregar();if(F.ufs.length&&!PQ.uf)PQ.uf=F.ufs[0];carregarHist().then(render);
 }
 sb&&sb.auth.onAuthStateChange((e)=>{if(e==='SIGNED_IN'&&!EMP)iniciar()});
 iniciar();

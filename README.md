@@ -11,7 +11,13 @@ supabase/
   migrations/20261207000200_checklist.sql    checklist de habilitação por edital
   functions/coletar-pncp/index.ts            Edge Function que busca o PNCP por UF
   functions/analisar-edital/index.ts         lê o PDF do edital e lista os documentos exigidos
+  migrations/20261207000300_precos_cotacao.sql   histórico de preços, fornecedores, itens e cotações
+  migrations/20261207000400_storage_orcamentos.sql  bucket privado para os orçamentos
+  functions/coletar-resultados/index.ts      preços vencedores por item (PNCP)
+  functions/importar-itens/index.ts          itens do edital (PNCP)
+  functions/ler-orcamento/index.ts           lê orçamento em PDF com a API do Claude
   functions/_shared/catalogo.ts              catálogo de documentos de habilitação
+  functions/_shared/pncp.ts                  utilitários do PNCP
 web/
   index.html   app (HTML único, supabase-js via CDN)
   config.js    URL e chave pública do projeto
@@ -23,6 +29,8 @@ web/
 - A tabela `oportunidades` é comum a todos: guarda os editais com proposta aberta no PNCP. Só a Edge Function escreve nela.
 - O usuário escolhe os estados na aba Oportunidades. Ao salvar um estado novo, o app chama a coleta na hora. Depois, o agendamento atualiza todos os estados usados por alguma empresa duas vezes por dia.
 - **Checklist de habilitação:** em cada licitação vinda do PNCP, o botão "Ler edital do PNCP" baixa o PDF do edital, procura a seção de habilitação e lista os documentos exigidos (CNDs, FGTS, CNDT, balanço, CREA/CAU, atestados, garantia, visita técnica etc.). Cada item é cruzado com o cofre de certidões: OK, vence antes da sessão, vencida ou faltando. Itens que não são certidão (garantia, visita, declarações) são marcados à mão. Editais digitalizados (só imagem) não têm texto: nesse caso as exigências são adicionadas manualmente.
+- **Preço campeão (aba Preços PNCP):** guarda o preço unitário que venceu cada item das licitações homologadas, com o vencedor. A busca por descrição mostra a mediana, o menor preço e o desconto típico sobre o estimado, por estado e nos últimos 12 meses. A coleta diária pega os últimos 3 dias; o botão "Carregar histórico de 12 meses" faz a carga inicial de um estado, e a fila segue sendo processada a cada 10 minutos.
+- **Cotação:** cadastro de fornecedores; itens do edital importados do PNCP (ou digitados); pedido de preço pronto para copiar no e-mail ou WhatsApp; orçamento carregado em **Excel/CSV** (lido no navegador) ou **PDF** (lido pela função `ler-orcamento`), sempre com uma tela de conferência antes de salvar. A grade destaca o **campeão** de cada item (menor preço entre os fornecedores) e mostra ao lado o preço campeão do PNCP. A proposta usa o campeão de cada item mais a margem, avisa itens acima do estimado do edital e grava o total na licitação.
 - Fonte: API pública de consulta do PNCP (`/api/consulta/v1/contratacoes/proposta`), modalidades concorrência, pregão (eletrônico e presencial) e dispensa.
 
 ## Implantação
@@ -30,7 +38,8 @@ web/
 1. Criar um projeto no Supabase (região São Paulo).
 2. Rodar as migrations (`supabase db push`, ou colar os SQL no SQL Editor, na ordem).
 3. Guardar no Vault a URL do projeto e a service role key (ver comentário no início de `20261207000100_agendamento.sql`).
-4. Publicar as funções: `supabase functions deploy coletar-pncp` e `supabase functions deploy analisar-edital`.
+4. Publicar as funções: `supabase functions deploy` (coletar-pncp, analisar-edital, coletar-resultados, importar-itens, ler-orcamento).
+   Para ler orçamentos em PDF: `supabase secrets set ANTHROPIC_API_KEY=...` (opcional; sem ela, use Excel ou digite os preços).
 5. Em Authentication > URL Configuration, colocar a URL onde o app vai ficar.
 6. Preencher `web/config.js` e publicar a pasta `web/` em qualquer hospedagem estática (Vercel, Netlify, Cloudflare Pages ou GitHub Pages).
 
