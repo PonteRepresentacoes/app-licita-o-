@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestão de Licitações</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;700;800&family=Archivo+Narrow:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: obra organizada, direto ao ponto, painel de canteiro.
+   IDEA: o quadro de prazos pendurado no escritório da obra.
+   PICTURE: a própria ferramenta; prazos com datas grandes penduradas.
+   COLOUR and TYPE: concreto claro, grafite e laranja de sinalização; Archivo.
+   LAYOUT: faixa grafite com números, abas, listas e tabelas em uma coluna larga. */
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#141413);--ink:light-dark(#1c1b19,#ecebe6);--mut:light-dark(#66635c,#a19e96);--pan:light-dark(#efede7,#1f1e1c);--line:light-dark(#dedad1,#33322e);--hd:light-dark(#2a2926,#0b0b0a);--acc:#f2581b;--hot:light-dark(#c8320b,#ff7a4a);--warm:light-dark(#9a6400,#f0b24a);--ok:light-dark(#2f6b3a,#7cc58a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--hd);color:#f4f2ec;border-bottom:6px solid var(--acc)}
+header h1{font:800 clamp(28px,4vw,44px)/1.05 Archivo,sans-serif;margin:0 0 4px;text-wrap:balance}
+header p{margin:0;color:#bdb9af}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1px;background:#45433e;margin-top:22px;border:1px solid #45433e}
+.kpi{background:var(--hd);padding:14px 16px}
+.kpi b{display:block;font:700 clamp(24px,3vw,34px)/1.1 'Archivo Narrow',sans-serif;white-space:nowrap}
+.kpi span{font-size:14px;color:#bdb9af}
+.kpi.alert b{color:#ff8a5c}
+nav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:0 max(4vw,16px);background:var(--pan)}
+nav a{padding:14px 16px;color:var(--mut);text-decoration:none;font-weight:700;border-bottom:3px solid transparent;margin-bottom:-1px}
+nav a.on{color:var(--ink);border-color:var(--acc)}
+h2{font:800 22px/1.2 Archivo,sans-serif;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:clamp(20px,3vw,40px)}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.due{list-style:none;margin:0;padding:0}
+.due li{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}
+.due .dt{font:700 26px/1 'Archivo Narrow',sans-serif;text-align:right}
+.due .dt small{display:block;font-size:13px;color:var(--mut);font-weight:600;text-transform:lowercase}
+.due .t{font-weight:700}.due .s{color:var(--mut);font-size:14px}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:13px;font-weight:700;white-space:nowrap;background:var(--pan);color:var(--mut)}
+.pill.late{background:var(--hot);color:#fff}.pill.hot{color:var(--hot);background:light-dark(#fde3d8,#3a1d12)}.pill.warm{color:var(--warm);background:light-dark(#fbefd6,#3a2d12)}.pill.ok{color:var(--ok);background:light-dark(#e2f0e2,#18301d)}
+.empty{color:var(--mut);padding:18px 0;border-top:1px solid var(--line)}
+.bars .r{display:grid;grid-template-columns:9em minmax(0,1fr) 2.5em;gap:10px;align-items:center;margin:8px 0;font-size:15px}
+.bars .tr{height:14px;background:var(--pan)}.bars .f{height:100%;background:var(--ink)}
+.bars .f.g{background:var(--acc)}.bars .n{text-align:right;font-weight:700}
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.tools input,.tools select{flex:1 1 200px;max-width:340px}
+input,select,textarea{font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+textarea{min-height:80px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+button{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border-radius:6px;border:1px solid var(--line);background:var(--pan);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.del{color:var(--hot)}button.del.arm{background:var(--hot);color:#fff;border-color:var(--hot)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mut);font-weight:700;padding:8px 10px;border-bottom:2px solid var(--ink)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--pan)}
+td select{min-height:36px;padding:4px 8px;font-size:14px;width:auto}
+.sub{color:var(--mut);font-size:13px}
+.note{font-size:13px;color:var(--mut);margin:10px 0 0}
+.note.err{color:var(--hot);font-weight:700}
+dialog{border:0;padding:0;border-radius:10px;width:min(720px,94vw);max-height:92vh;background:var(--bg);color:var(--ink);box-shadow:0 20px 60px #0006}
+dialog::backdrop{background:#0008}
+dialog form{padding:22px}
+.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.fg .w{grid-column:1/-1}
+.fg label{font-size:14px;font-weight:700;display:block}
+.fg label span{display:block;margin-bottom:4px}
+fieldset{grid-column:1/-1;border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+legend{font-weight:800;padding:0 6px}
+.act{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+.act .sp{flex:1}
+@media(max-width:600px){.fg{grid-template-columns:minmax(0,1fr)}.due li{grid-template-columns:60px minmax(0,1fr)}.due li .pill{grid-column:2;justify-self:start}.bars .r{grid-template-columns:7em minmax(0,1fr) 2em}}
+@media(prefers-reduced-motion:no-preference){.view{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+.scroll{overflow-x:auto}
+.auth{max-width:420px;margin:0 auto;display:grid;gap:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips label{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid var(--line);border-radius:99px;font-weight:700;font-size:14px;cursor:pointer}.chips input{width:16px;min-height:16px}.chips label:has(input:checked){background:var(--acc);border-color:var(--acc);color:#fff}
+.out{background:none;border:0;color:#bdb9af;min-height:auto;padding:0;text-decoration:underline;font-weight:500}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+<header class="band"><div class="wrap">
+<h1 id="tit">Gestão de Licitações</h1>
+<p id="sum">Editais, prazos, propostas e certidões em um só lugar.</p>
+<div class="kpis" id="kpis"></div>
+<p class="note" id="st" style="color:#bdb9af"></p>
+</div></header>
+</div></header>
+<nav id="nav" hidden><a href="#painel" data-v="painel">Painel</a><a href="#licitacoes" data-v="licitacoes">Licitações</a><a href="#certidoes" data-v="certidoes">Certidões</a><a href="#oportunidades" data-v="oportunidades">Oportunidades PNCP</a></nav>
+<main class="band"><div class="wrap" id="main"><p class="sub">Carregando…</p></div></main>
+<dialog id="dlg"><form id="frm"></form></dialog>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ST=[['analise','Em análise'],['participar','Vamos participar'],['enviada','Proposta enviada'],['disputa','Em disputa'],['ganha','Ganha'],['perdida','Perdida'],['desistencia','Desistência']];
+const ACTIVE=['analise','participar','enviada','disputa'];
+const stName=k=>(ST.find(s=>s[0]===k)||[k,k])[1];
+const MOD=['Pregão eletrônico','Pregão presencial','Concorrência','Concorrência eletrônica','Tomada de preços','Dispensa','Inexigibilidade','RDC','Outra'];
+const PRZ=[['sessao','Sessão pública'],['esclarecimento','Esclarecimentos'],['impugnacao','Impugnação'],['docs','Entrega de documentos'],['recurso','Recurso']];
+const DOCS=['CND Federal (Receita/PGFN)','CRF – FGTS','CNDT – Trabalhista','CND Estadual','CND Municipal','Certidão de falência','Balanço patrimonial','Registro CREA/CAU','Atestado de capacidade técnica','Outro'];
+const UFS=['AC','AL','AM','AP','BA','CE','DF','ES','GO','MA','MG','MS','MT','PA','PB','PE','PI','PR','RJ','RN','RO','RR','RS','SC','SE','SP','TO'];
+const NUM=['valor_estimado','valor_proposto','valor_vencedor'];
+let L=[],C=[],O=[],DESC=new Set(),F={palavras:'',ufs:[],valor_min:0},COL={},EMP=null,user=null;
+const sb=window.supabase&&window.CONFIG?supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_ANON_KEY):null;
+
+const parseD=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0)):null};
+const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const days=s=>{const d=parseD(s);if(!d)return null;d.setHours(0,0,0,0);return Math.round((d-today())/864e5)};
+const fmtD=s=>{const d=parseD(s);return d?d.toLocaleDateString('pt-BR')+(String(s).length>10?' '+String(s).slice(11,16):''):'—'};
+const brl=n=>n===''||n==null||isNaN(n)?'—':Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
+const rel=n=>n===0?'hoje':n===1?'amanhã':n<0?(n===-1?'ontem':`há ${-n} dias`):`em ${n} dias`;
+const urg=n=>n==null?'':n<0?'late':n<=3?'hot':n<=7?'warm':'ok';
+const status=t=>$('#st').textContent=t||'';
+const isoLocal=d=>{const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:00`};
+const err=(e,what)=>{status(`Não foi possível ${what}: ${e.message||e}`);console.error(e)};
+
+/* ---------- dados ---------- */
+async function carregar(){
+  const [l,c,f]=await Promise.all([
+    sb.from('licitacoes').select('*').eq('empresa_id',EMP.id),
+    sb.from('certidoes').select('*').eq('empresa_id',EMP.id),
+    sb.from('filtros').select('*').eq('empresa_id',EMP.id).maybeSingle()]);
+  if(l.error)return err(l.error,'carregar as licitações');
+  L=l.data;C=c.data||[];if(f.data)F=f.data;
+  await carregarOps();render();
+}
+async function carregarOps(){
+  O=[];COL={};
+  if(!F.ufs.length)return;
+  const [o,d,k]=await Promise.all([
+    sb.from('oportunidades').select('*').in('uf',F.ufs).gte('encerramento',isoLocal(today())).order('encerramento').limit(2000),
+    sb.from('oportunidades_descartadas').select('oportunidade_id').eq('empresa_id',EMP.id),
+    sb.from('coletas').select('*').in('uf',F.ufs)]);
+  if(o.error)return err(o.error,'carregar as oportunidades');
+  O=o.data;DESC=new Set((d.data||[]).map(x=>x.oportunidade_id));(k.data||[]).forEach(x=>COL[x.uf]=x);
+}
+async function save(tab,rec){
+  const r={...rec,empresa_id:EMP.id,atualizado_em:new Date().toISOString()};
+  for(const k in r)if(r[k]==='')r[k]=null;
+  const q=r.id?sb.from(tab).update(r).eq('id',r.id):sb.from(tab).insert(r);
+  const {error}=await q;if(error){err(error,'salvar');throw error}
+  await carregar();
+}
+async function del(tab,id){const {error}=await sb.from(tab).delete().eq('id',id);if(error)return err(error,'excluir');await carregar()}
+
+/* ---------- cálculos ---------- */
+const prazosDe=l=>PRZ.filter(p=>l[p[0]]).map(p=>({l,tipo:p[1],data:l[p[0]],d:days(l[p[0]])}));
+const certSit=c=>{const d=days(c.validade);if(d==null)return['Sem validade',''];if(d<0)return['Vencida','late'];if(d<=15)return['Vence '+rel(d),d<=7?'hot':'warm'];return['Válida','ok']};
+const desc=l=>l.valor_estimado&&l.valor_proposto?((1-l.valor_proposto/l.valor_estimado)*100):null;
+const norm=t=>String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+const kws=()=>norm(F.palavras).split(',').map(x=>x.trim()).filter(Boolean);
+const bate=o=>{const k=kws(),t=norm(o.objeto);return (!k.length||k.some(w=>t.includes(w)))&&(+o.valor||0)>=(+F.valor_min||0)};
+
+function kpis(){
+  const at=L.filter(l=>ACTIVE.includes(l.status));
+  const emDisp=at.reduce((s,l)=>s+(+l.valor_proposto||+l.valor_estimado||0),0);
+  const prox=at.flatMap(prazosDe).filter(p=>p.d!=null&&p.d>=0&&p.d<=7).length;
+  const cert=C.filter(c=>{const d=days(c.validade);return d!=null&&d<=15}).length;
+  const g=L.filter(l=>l.status==='ganha').length,p=L.filter(l=>l.status==='perdida').length;
+  const novas=O.filter(o=>!DESC.has(o.id)&&bate(o)&&!L.some(l=>l.pncp_id===o.id)).length;
+  $('#kpis').innerHTML=[
+    [at.length,'licitações em andamento'],[brl(emDisp),'valor em disputa'],
+    [prox,'prazos nos próximos 7 dias',prox>0],[cert,'certidões vencidas ou a vencer em 15 dias',cert>0],
+    [novas,'oportunidades abertas no seu filtro'],
+    [g+p?Math.round(g/(g+p)*100)+'%':'—',`taxa de sucesso (${g} ganhas, ${p} perdidas)`]
+  ].map(k=>`<div class="kpi${k[2]?' alert':''}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join('');
+}
+
+/* ---------- telas ---------- */
+function vPainel(){
+  const ps=L.filter(l=>ACTIVE.includes(l.status)).flatMap(prazosDe).filter(p=>p.d!=null&&p.d>=-3).sort((a,b)=>parseD(a.data)-parseD(b.data)).slice(0,12);
+  const cs=[...C].sort((a,b)=>(a.validade||'9').localeCompare(b.validade||'9')).slice(0,8);
+  const max=Math.max(1,...ST.map(s=>L.filter(l=>l.status===s[0]).length));
+  return `<div class="grid view"><section><h2>Próximos prazos</h2>
+  ${ps.length?`<ul class="due">${ps.map(p=>{const d=parseD(p.data);return `<li data-edit="${esc(p.l.id)}"><div class="dt">${d.getDate()}<small>${d.toLocaleDateString('pt-BR',{month:'short'}).replace('.','')} · ${esc(String(p.data).slice(11,16))}</small></div><div><div class="t">${esc(p.tipo)}</div><div class="s">${esc(p.l.orgao)} · ${esc(p.l.edital)} · ${esc(String(p.l.objeto||'').slice(0,90))}</div></div><span class="pill ${urg(p.d)}">${rel(p.d)}</span></li>`}).join('')}</ul>`:`<p class="empty">Nenhum prazo nas licitações em andamento. Cadastre uma licitação ou acompanhe uma oportunidade do PNCP.</p>`}
+  </section><section><h2>Certidões</h2>
+  ${cs.length?`<ul class="due">${cs.map(c=>{const s=certSit(c),d=parseD(c.validade);return `<li data-cert="${esc(c.id)}"><div class="dt">${d?d.getDate()+'<small>'+d.toLocaleDateString('pt-BR',{month:'short',year:'2-digit'}).replace('.','')+'</small>':'—'}</div><div><div class="t">${esc(c.nome)}</div><div class="s">${esc(c.emissor||'')}</div></div><span class="pill ${s[1]}">${esc(s[0])}</span></li>`}).join('')}</ul>`:`<p class="empty">Nenhuma certidão cadastrada.</p>`}
+  <h2 style="margin-top:28px">Funil</h2><div class="bars">${ST.map(s=>{const n=L.filter(l=>l.status===s[0]).length;return `<div class="r"><span>${s[1]}</span><div class="tr"><div class="f${s[0]==='ganha'?' g':''}" style="width:${n/max*100}%"></div></div><span class="n">${n}</span></div>`}).join('')}</div>
+  </section></div>`;
+}
+let q='',fs='ativas';
+function vLic(){
+  const t=norm(q);
+  const rows=L.filter(l=>(fs==='todas'||(fs==='ativas'?ACTIVE.includes(l.status):l.status===fs))&&(!t||norm([l.orgao,l.edital,l.objeto,l.responsavel,l.portal,l.uf].join(' ')).includes(t)))
+    .sort((a,b)=>(a.sessao||'9').localeCompare(b.sessao||'9'));
+  return `<div class="view"><div class="tools"><input id="q" type="search" placeholder="Buscar órgão, edital, objeto…" value="${esc(q)}" aria-label="Buscar">
+  <select id="fs" aria-label="Filtrar status"><option value="ativas">Em andamento</option><option value="todas">Todas</option>${ST.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join('')}</select>
+  <button class="pri" id="nova">+ Nova licitação</button><button id="csv">Copiar CSV</button></div>
+  ${rows.length?`<table class="stack"><thead><tr><th>Edital / órgão</th><th>Objeto</th><th>Sessão</th><th>Status</th><th class="num">Estimado</th><th class="num">Proposto</th><th class="num">Desconto</th></tr></thead><tbody>
+  ${rows.map(l=>{const d=desc(l),sd=days(l.sessao);return `<tr data-edit="${esc(l.id)}"><td><b>${esc(l.edital)}</b><div class="sub">${esc(l.orgao)}</div></td><td>${esc(l.objeto)}<div class="sub">${esc(l.modalidade||'')}${l.portal?' · '+esc(l.portal):''}${l.uf?' · '+esc(l.uf):''}${l.responsavel?' · '+esc(l.responsavel):''}${/^https:\/\//.test(l.link||'')?` · <a href="${esc(l.link)}" target="_blank" rel="noopener">edital</a>`:''}</div></td><td style="white-space:nowrap">${fmtD(l.sessao)}${sd!=null&&ACTIVE.includes(l.status)?`<div><span class="pill ${urg(sd)}">${rel(sd)}</span></div>`:''}</td><td><select data-st="${esc(l.id)}" aria-label="Status">${ST.map(s=>`<option value="${s[0]}"${s[0]===l.status?' selected':''}>${s[1]}</option>`).join('')}</select></td><td class="num">${brl(l.valor_estimado)}</td><td class="num">${brl(l.valor_proposto)}</td><td class="num">${d==null?'—':d.toFixed(1).replace('.',',')+'%'}</td></tr>`}).join('')}</tbody></table>`:`<p class="empty">Nenhuma licitação encontrada${q||fs!=='todas'?' com esses filtros':''}.</p>`}</div>`;
+}
+function vCert(){
+  const rows=[...C].sort((a,b)=>(a.validade||'9').localeCompare(b.validade||'9'));
+  return `<div class="view"><div class="tools"><button class="pri" id="novaC">+ Nova certidão</button></div>
+  ${rows.length?`<table class="stack"><thead><tr><th>Documento</th><th>Emissor</th><th>Emissão</th><th>Validade</th><th>Situação</th></tr></thead><tbody>
+  ${rows.map(c=>{const s=certSit(c);return `<tr data-cert="${esc(c.id)}"><td><b>${esc(c.nome)}</b>${c.obs?`<div class="sub">${esc(c.obs)}</div>`:''}</td><td>${esc(c.emissor||'—')}</td><td>${fmtD(c.emissao)}</td><td>${fmtD(c.validade)}</td><td><span class="pill ${s[1]}">${esc(s[0])}</span></td></tr>`}).join('')}</tbody></table>`:`<p class="empty">Nenhuma certidão cadastrada. Cadastre as certidões de habilitação com a validade para receber o aviso de vencimento.</p>`}</div>`;
+}
+let soFiltro=true,verDesc=false;
+function vOp(){
+  const base=O.filter(o=>verDesc||!DESC.has(o.id));
+  const rows=base.filter(o=>!soFiltro||bate(o));
+  const col=F.ufs.map(u=>COL[u]?`${u}: ${COL[u].atualizado_em?new Date(COL[u].atualizado_em).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'—'}${COL[u].erro?' (erro na última coleta)':''}`:`${u}: aguardando primeira coleta`).join(' · ');
+  return `<div class="view"><h2>Estados e filtro</h2>
+  <form id="ff" class="fg" style="margin-bottom:10px">
+  <div class="w"><span style="font-size:14px;font-weight:700;display:block;margin-bottom:6px">Estados acompanhados</span><div class="chips">${UFS.map(u=>`<label><input type="checkbox" name="uf" value="${u}"${F.ufs.includes(u)?' checked':''}>${u}</label>`).join('')}</div></div>
+  <label class="w"><span>Palavras-chave (separe por vírgula)</span><input name="palavras" value="${esc(F.palavras)}" placeholder="concreto, pavimentação, meio-fio, drenagem"></label>
+  <label><span>Valor mínimo (R$)</span><input name="valor_min" type="number" min="0" step="1000" value="${esc(F.valor_min||'')}"></label>
+  <div class="w" style="display:flex;gap:10px;flex-wrap:wrap"><button class="pri" type="submit">Salvar filtro</button><button type="button" id="atu">Atualizar agora do PNCP</button></div></form>
+  <p class="note">Fonte: PNCP, editais com proposta aberta. Coleta automática às 6h e 18h. ${esc(col)}</p>
+  ${F.ufs.length?`<div class="tools" style="margin-top:14px"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sof" style="width:22px;min-height:22px"${soFiltro?' checked':''}> Só o que bate com as palavras-chave</label>
+  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="vdes" style="width:22px;min-height:22px"${verDesc?' checked':''}> Mostrar descartadas</label>
+  <span class="sub">${rows.length} de ${base.length} editais</span></div>
+  ${rows.length?`<ul class="due">${rows.slice(0,300).map(o=>{const d=days(o.encerramento),e=parseD(o.encerramento),ac=L.find(l=>l.pncp_id===o.id);return `<li style="cursor:default"><div class="dt">${e?e.getDate()+'<small>'+e.toLocaleDateString('pt-BR',{month:'short'}).replace('.','')+'</small>':'—'}</div>
+  <div><div class="t">${esc(o.objeto)}</div><div class="s">${esc(o.orgao)} · ${esc(o.municipio)}/${esc(o.uf)} · ${esc(o.modalidade)} · ${brl(o.valor)}${/^https:\/\//.test(o.link||'')?` · <a href="${esc(o.link)}" target="_blank" rel="noopener">ver no portal</a>`:''}</div>
+  <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap">${ac?`<span class="pill ok">Acompanhando</span>`:`<button data-ac="${esc(o.id)}">Acompanhar</button><button data-ds="${esc(o.id)}">${DESC.has(o.id)?'Restaurar':'Descartar'}</button>`}</div></div>
+  <span class="pill ${urg(d)}">encerra ${rel(d)}</span></li>`}).join('')}</ul>${rows.length>300?'<p class="note">Mostrando os 300 que encerram primeiro. Refine as palavras-chave para ver menos.</p>':''}`:`<p class="empty">${O.length?'Nenhum edital aberto bate com as palavras-chave.':'Nenhum edital coletado ainda para esses estados. Clique em "Atualizar agora do PNCP".'}</p>`}`:`<p class="empty">Escolha pelo menos um estado e salve o filtro.</p>`}</div>`;
+}
+
+function render(){
+  if(!EMP)return;
+  kpis();
+  const v=['painel','licitacoes','certidoes','oportunidades'].includes(location.hash.slice(1))?location.hash.slice(1):'painel';
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
+  const foc=document.activeElement?.id,pos=foc==='q'?$('#q').selectionStart:null;
+  $('#main').innerHTML=v==='painel'?vPainel():v==='licitacoes'?vLic():v==='oportunidades'?vOp():vCert();
+  if($('#fs'))$('#fs').value=fs;
+  if(foc==='q'){$('#q').focus();$('#q').setSelectionRange(pos,pos)}
+}
+
+/* ---------- formulários ---------- */
+const fld=(n,lab,val,type='text',w)=>`<label class="${w?'w':''}"><span>${lab}</span><input name="${n}" type="${type}" value="${esc(type==='datetime-local'?String(val||'').slice(0,16):val??'')}"${type==='number'?' step="0.01" min="0" inputmode="decimal"':''}></label>`;
+const sel=(n,lab,opts,val)=>`<label><span>${lab}</span><select name="${n}">${opts.map(o=>Array.isArray(o)?o:[o,o]).map(o=>`<option value="${esc(o[0])}"${o[0]===val?' selected':''}>${esc(o[1])}</option>`).join('')}</select></label>`;
+let editing=null,kind=null;
+const acts=ex=>`<div class="act">${ex?'<button type="button" class="del" id="bdel">Excluir</button>':''}<span class="sp"></span><button type="button" id="bcan">Cancelar</button><button class="pri" type="submit">Salvar</button></div>`;
+function openLic(l){
+  kind='licitacoes';editing=l?{...l}:{status:'analise',modalidade:'Pregão eletrônico'};const e=editing;
+  $('#frm').innerHTML=`<h2>${l?'Editar licitação':'Nova licitação'}</h2><div class="fg">
+  ${fld('orgao','Órgão',e.orgao)}${fld('edital','Nº do edital / processo',e.edital)}
+  <label class="w"><span>Objeto</span><textarea name="objeto">${esc(e.objeto||'')}</textarea></label>
+  ${sel('modalidade','Modalidade',MOD.includes(e.modalidade)?MOD:[e.modalidade,...MOD],e.modalidade)}${fld('portal','Portal / local',e.portal)}
+  ${fld('uf','UF / município',e.uf)}${fld('link','Link do edital',e.link,'url')}
+  ${sel('status','Status',ST,e.status)}${fld('responsavel','Responsável',e.responsavel)}
+  ${fld('valor_estimado','Valor estimado (R$)',e.valor_estimado,'number')}${fld('valor_proposto','Valor proposto (R$)',e.valor_proposto,'number')}
+  <fieldset><legend>Prazos</legend>${PRZ.map(p=>fld(p[0],p[1],e[p[0]],'datetime-local')).join('')}</fieldset>
+  ${fld('vencedor','Vencedor (resultado)',e.vencedor)}${fld('valor_vencedor','Valor vencedor (R$)',e.valor_vencedor,'number')}
+  <label class="w"><span>Observações</span><textarea name="obs">${esc(e.obs||'')}</textarea></label></div>${acts(l)}`;
+  $('#dlg').showModal();
+}
+function openCert(c){
+  kind='certidoes';editing=c?{...c}:{nome:DOCS[0]};const e=editing;
+  $('#frm').innerHTML=`<h2>${c?'Editar certidão':'Nova certidão'}</h2><div class="fg">
+  ${sel('nome','Documento',DOCS.includes(e.nome)?DOCS:[e.nome,...DOCS],e.nome)}${fld('emissor','Emissor',e.emissor)}
+  ${fld('emissao','Emissão',e.emissao,'date')}${fld('validade','Validade',e.validade,'date')}
+  <label class="w"><span>Observações (nº, link, onde está arquivada)</span><textarea name="obs">${esc(e.obs||'')}</textarea></label></div>${acts(c)}`;
+  $('#dlg').showModal();
+}
+$('#frm').addEventListener('submit',async ev=>{
+  ev.preventDefault();
+  const fd=new FormData(ev.target),r={...editing};
+  for(const [k,v] of fd)r[k]=NUM.includes(k)?(v===''?null:+v):String(v).trim();
+  if(kind==='licitacoes'&&!r.orgao&&!r.edital){ev.target.querySelector('[name=orgao]').focus();return}
+  delete r.criado_em;
+  try{await save(kind,r);$('#dlg').close()}catch(e){}
+});
+$('#frm').addEventListener('click',async ev=>{
+  if(ev.target.id==='bcan')$('#dlg').close();
+  if(ev.target.id==='bdel'){const b=ev.target;if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Confirmar exclusão';return}await del(kind,editing.id);$('#dlg').close()}
+});
+
+/* ---------- eventos ---------- */
+async function atualizarPNCP(btn){
+  if(!F.ufs.length)return status('Escolha pelo menos um estado.');
+  btn&&(btn.disabled=true,btn.textContent='Buscando no PNCP… pode levar 1 a 2 minutos');
+  const {data,error}=await sb.functions.invoke('coletar-pncp',{body:{ufs:F.ufs}});
+  if(error)err(error,'atualizar do PNCP');else status('PNCP: '+Object.entries(data.resultado||{}).map(([u,n])=>`${u} ${typeof n==='number'?n+' editais':n}`).join(' · '));
+  await carregarOps();render();
+}
+$('#main').addEventListener('click',async ev=>{
+  const t=ev.target;
+  if(t.closest('select,a,label'))return;
+  if(t.id==='nova')return openLic();
+  if(t.id==='novaC')return openCert();
+  if(t.id==='atu')return atualizarPNCP(t);
+  if(t.id==='csv'){
+    const cols=['orgao','edital','objeto','modalidade','portal','uf','link','status','responsavel','valor_estimado','valor_proposto','sessao','vencedor','valor_vencedor'];
+    const csv=[cols.join(';'),...L.map(l=>cols.map(c=>'"'+String(c==='status'?stName(l.status):l[c]??'').replace(/"/g,'""')+'"').join(';'))].join('\n');
+    navigator.clipboard?.writeText(csv).then(()=>{t.textContent='Copiado!';setTimeout(()=>t.textContent='Copiar CSV',1500)},()=>{t.textContent='Não foi possível copiar'});return;
+  }
+  if(t.dataset.ac){
+    const o=O.find(x=>x.id===t.dataset.ac);if(!o)return;t.disabled=true;
+    const md=o.modalidade||'';
+    await save('licitacoes',{pncp_id:o.id,orgao:o.orgao,edital:o.numero,objeto:o.objeto,modalidade:md.includes('Pregão')?(md.includes('Presencial')?'Pregão presencial':'Pregão eletrônico'):md.includes('Concorr')?'Concorrência eletrônica':md.includes('Dispensa')?'Dispensa':'Outra',portal:'PNCP',uf:`${o.municipio}/${o.uf}`,link:o.link,valor_estimado:o.valor,sessao:o.encerramento,status:'analise'}).catch(()=>{});
+    location.hash='licitacoes';return;
+  }
+  if(t.dataset.ds){
+    const id=t.dataset.ds;t.disabled=true;
+    const r=DESC.has(id)?await sb.from('oportunidades_descartadas').delete().eq('empresa_id',EMP.id).eq('oportunidade_id',id):await sb.from('oportunidades_descartadas').insert({empresa_id:EMP.id,oportunidade_id:id});
+    if(r.error)return err(r.error,'atualizar');DESC.has(id)?DESC.delete(id):DESC.add(id);render();return;
+  }
+  const r=t.closest('[data-edit]');if(r){const l=L.find(x=>x.id===r.dataset.edit);if(l)openLic(l);return}
+  const c=t.closest('[data-cert]');if(c){const x=C.find(y=>y.id===c.dataset.cert);if(x)openCert(x)}
+});
+$('#main').addEventListener('submit',async ev=>{
+  if(ev.target.id!=='ff')return;ev.preventDefault();
+  const fd=new FormData(ev.target),antes=F.ufs.join();
+  const f={empresa_id:EMP.id,palavras:String(fd.get('palavras')).trim(),valor_min:fd.get('valor_min')===''?0:+fd.get('valor_min'),ufs:fd.getAll('uf'),atualizado_em:new Date().toISOString()};
+  const {error}=await sb.from('filtros').upsert(f);if(error)return err(error,'salvar o filtro');
+  F=f;status('Filtro salvo.');await carregarOps();render();
+  const novas=f.ufs.filter(u=>!COL[u]);if(novas.length&&f.ufs.join()!==antes)atualizarPNCP($('#atu'));
+});
+$('#main').addEventListener('change',ev=>{
+  const s=ev.target;
+  if(s.dataset.st){const l=L.find(x=>x.id===s.dataset.st);if(l)save('licitacoes',{id:l.id,status:s.value}).catch(()=>{})}
+  if(s.id==='fs'){fs=s.value;render()}
+  if(s.id==='sof'){soFiltro=s.checked;render()}
+  if(s.id==='vdes'){verDesc=s.checked;render()}
+});
+$('#main').addEventListener('input',ev=>{if(ev.target.id==='q'){q=ev.target.value;render()}});
+addEventListener('hashchange',render);
+
+/* ---------- login e empresa ---------- */
+function telaLogin(msg){
+  $('#nav').hidden=true;$('#kpis').innerHTML='';
+  $('#main').innerHTML=`<form id="login" class="auth view"><h2>Entrar</h2>
+  <label><span>E-mail</span><input name="email" type="email" required autocomplete="email"></label>
+  <label><span>Senha</span><input name="senha" type="password" required minlength="6" autocomplete="current-password"></label>
+  <button class="pri" type="submit">Entrar</button><button type="button" id="cad">Criar conta</button>
+  <p class="note ${msg?'err':''}">${esc(msg||'Use o e-mail da empresa. Na primeira vez, clique em Criar conta.')}</p></form>`;
+}
+function telaEmpresa(){
+  $('#main').innerHTML=`<form id="emp" class="auth view"><h2>Sua empresa</h2>
+  <label><span>Nome da empresa</span><input name="nome" required></label>
+  <button class="pri" type="submit">Começar</button><p class="note">Você poderá escolher os estados acompanhados na aba Oportunidades.</p></form>`;
+}
+document.addEventListener('submit',async ev=>{
+  if(ev.target.id==='login'){ev.preventDefault();const fd=new FormData(ev.target);
+    const {error}=await sb.auth.signInWithPassword({email:fd.get('email'),password:fd.get('senha')});
+    if(error)telaLogin(error.message==='Invalid login credentials'?'E-mail ou senha incorretos.':error.message);}
+  if(ev.target.id==='emp'){ev.preventDefault();
+    const {error}=await sb.rpc('criar_empresa',{nome:new FormData(ev.target).get('nome')});
+    if(error)return err(error,'criar a empresa');iniciar();}
+});
+document.addEventListener('click',async ev=>{
+  if(ev.target.id==='cad'){const f=$('#login');if(!f.reportValidity())return;const fd=new FormData(f);
+    const {data,error}=await sb.auth.signUp({email:fd.get('email'),password:fd.get('senha')});
+    if(error)return telaLogin(error.message);
+    if(!data.session)telaLogin('Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre.');}
+  if(ev.target.id==='sair'){await sb.auth.signOut();location.reload()}
+});
+let iniciando=false;
+async function iniciar(){
+  if(iniciando)return;iniciando=true;try{await iniciar2()}finally{iniciando=false}
+}
+async function iniciar2(){
+  if(!sb){$('#main').innerHTML='<p class="empty">Configure o arquivo config.js com a URL e a chave pública do Supabase.</p>';return}
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session)return telaLogin();
+  user=session.user;
+  const {data:m}=await sb.from('membros').select('empresa_id, empresas(id,nome)').limit(1).maybeSingle();
+  if(!m)return telaEmpresa();
+  EMP=m.empresas;
+  $('#tit').textContent='Licitações '+EMP.nome;
+  $('#sum').innerHTML=`Editais, prazos, propostas e certidões em um só lugar. ${esc(user.email)} · <button class="out" id="sair">Sair</button>`;
+  $('#nav').hidden=false;
+  await carregar();
+}
+sb&&sb.auth.onAuthStateChange((e)=>{if(e==='SIGNED_IN'&&!EMP)iniciar()});
+iniciar();
+}
+</script>
+</body>
+</html>
