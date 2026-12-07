@@ -323,9 +323,7 @@ function vCot(){
   if(!l)return `<div class="view"><h2>Cotação</h2>${pick}<p class="empty">Escolha uma licitação em andamento para montar a cotação.</p></div>`;
   const its=itensDe(l.id),cots=CT.filter(c=>c.licitacao_id===l.id),fs=cots.map(c=>({c,f:FORN.find(f=>f.id===c.fornecedor_id)})).filter(x=>x.f);
   const livres=FORN.filter(f=>!cots.some(c=>c.fornecedor_id===f.id));
-  const m=+(l.margem??20)/100;
-  let tot=0,totEst=0,acima=0,semPreco=0;
-  const linhas=its.map(it=>{const cp=campeao(it,cots);const pu=cp?cp.p*(1+m):null;if(pu!=null)tot+=pu*it.quantidade;else semPreco++;if(it.valor_unit_estimado)totEst+=it.valor_unit_estimado*it.quantidade;if(pu!=null&&it.valor_unit_estimado&&pu>it.valor_unit_estimado)acima++;return{it,cp,pu}});
+  const P=propostaDe(l),{linhas,tot,totEst,acima,semPreco}=P;
   return `<div class="view"><h2>Cotação</h2>${pick}
   <p class="sub" style="margin:0 0 18px"><b>${esc(l.edital||'')}</b> · ${esc(l.orgao||'')} · ${esc(l.objeto||'')}</p>
   <h2>1. Itens do edital</h2>
@@ -344,12 +342,14 @@ function vCot(){
   ${fs.map(({c})=>{const p=preco(c.id,it.id),win=cp&&cp.c.id===c.id;return `<td class="num" style="${win?'background:light-dark(#e2f0e2,#18301d)':''}"><input data-pr="${esc(c.id)}|${esc(it.id)}" type="number" min="0" step="0.01" inputmode="decimal" value="${p??''}" aria-label="Preço unitário" style="width:120px;text-align:right${win?';font-weight:800;border-color:var(--ok)':''}">${win?'<div><span class="pill ok">campeão</span></div>':''}</td>`}).join('')}
   <td>${cp?`<b>${brl2(cp.p)}</b><div class="sub">${esc(FORN.find(f=>f.id===cp.c.fornecedor_id)?.nome||'')}${rf?.med&&cp.p>rf.med*1.1?' · <span style="color:var(--hot)">acima do campeão PNCP</span>':''}</div>`:'<span class="sub">sem preço</span>'}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="empty">Importe ou cadastre os itens para comparar preços.</p>'}
   <h2 style="margin-top:22px">4. Proposta</h2>
-  ${its.length?`<div class="tools"><label style="display:flex;gap:8px;align-items:center;font-weight:700">Margem sobre o custo (%) <input id="margem" type="number" step="0.5" value="${esc(l.margem??20)}" style="width:110px"></label></div>
-  <div class="scroll"><table><thead><tr><th>Item</th><th class="num">Custo (campeão)</th><th class="num">Preço unit. proposto</th><th class="num">Total</th><th class="num">Estimado unit.</th></tr></thead><tbody>
-  ${linhas.map(({it,cp,pu})=>`<tr style="cursor:default"><td>${esc(it.numero??'')} ${esc(String(it.descricao).slice(0,90))}</td><td class="num">${brl2(cp?.p)}</td><td class="num"><b>${brl2(pu)}</b></td><td class="num">${pu!=null?brl2(pu*it.quantidade):'—'}</td><td class="num"${pu!=null&&it.valor_unit_estimado&&pu>it.valor_unit_estimado?' style="color:var(--hot);font-weight:700"':''}>${brl2(it.valor_unit_estimado)}</td></tr>`).join('')}
-  <tr style="cursor:default"><td><b>Total da proposta</b></td><td></td><td></td><td class="num"><b>${brl2(tot)}</b></td><td class="num">${brl2(totEst||null)}</td></tr></tbody></table></div>
+  ${its.length?`<div class="tools" style="align-items:flex-end"><label style="font-weight:700"><span style="display:block;font-size:14px;margin-bottom:4px">Margem geral sobre o custo (%)</span><input id="margem" type="number" step="0.5" value="${esc(P.geral)}" style="width:140px;font-size:20px;font-weight:800"></label>
+  ${linhas.some(x=>x.propria)?'<button type="button" id="margemTodos">Aplicar a margem geral a todos os itens</button>':''}<span class="sub">Ajuste a margem de um item na coluna "Margem %".</span></div>
+  <div class="scroll"><table><thead><tr><th>Item</th><th class="num">Custo (campeão)</th><th class="num">Margem %</th><th class="num">Preço unit. proposto</th><th class="num">Total</th><th class="num">Estimado unit.</th></tr></thead><tbody>
+  ${linhas.map(({it,cp,mg,pu,t,propria})=>`<tr style="cursor:default"><td>${esc(it.numero??'')} ${esc(String(it.descricao).slice(0,90))}</td><td class="num">${brl2(cp?.p)}</td><td class="num"><input data-mg="${esc(it.id)}" type="number" step="0.5" value="${propria?esc(mg):''}" placeholder="${esc(P.geral)}" aria-label="Margem do item" style="width:80px;text-align:right${propria?';font-weight:800;border-color:var(--acc)':''}"></td><td class="num"><b>${brl2(pu)}</b></td><td class="num">${brl2(t)}</td><td class="num"${pu!=null&&it.valor_unit_estimado&&pu>it.valor_unit_estimado?' style="color:var(--hot);font-weight:700"':''}>${brl2(it.valor_unit_estimado)}</td></tr>`).join('')}
+  <tr style="cursor:default"><td><b>Valor global da proposta</b></td><td></td><td></td><td></td><td class="num"><b>${brl2(tot)}</b></td><td class="num">${brl2(totEst||null)}</td></tr></tbody></table></div>
   <p class="note">${totEst?`Desconto sobre o estimado: <b>${pct(1-tot/totEst)}</b>. `:''}${acima?`<b style="color:var(--hot)">${acima} item(ns) acima do estimado do edital, o que pode desclassificar a proposta.</b> `:''}${semPreco?`${semPreco} item(ns) ainda sem preço de fornecedor.`:''}</p>
-  <div class="tools"><button type="button" class="pri" id="usarProp" data-v="${tot}">Usar ${brl2(tot)} como valor proposto</button><button type="button" id="copProp">Copiar proposta (planilha)</button></div>`:''}
+  <div class="tools"><button type="button" class="pri" id="pdfProp">Gerar proposta em PDF</button><button type="button" id="xlsProp">Baixar em Excel</button><button type="button" id="dadosProp">Dados da empresa e condições</button><button type="button" id="usarProp" data-v="${tot}">Usar ${brl2(tot)} como valor proposto</button></div>
+  ${!EMP.cnpj?'<p class="note">Preencha os dados da empresa (CNPJ, endereço, quem assina) para a proposta sair completa.</p>':''}`:''}
   </div>`;
 }
 function openItem(it){
@@ -434,6 +434,95 @@ async function salvarPreco(cid,iid,v){
   PR=PR.filter(p=>!(p.cotacao_id===cid&&p.item_id===iid));if(v!==''&&v!=null)PR.push({cotacao_id:cid,item_id:iid,preco_unit:+v});
 }
 
+/* ---------- proposta ---------- */
+const r2=n=>Math.round(n*100)/100;
+function propostaDe(l){
+  const cots=CT.filter(c=>c.licitacao_id===l.id),geral=+(l.margem??20);
+  let tot=0,totEst=0,acima=0,semPreco=0;
+  const linhas=itensDe(l.id).map(it=>{
+    const cp=campeao(it,cots),mg=it.margem??geral,pu=cp?r2(cp.p*(1+mg/100)):null,t=pu!=null?r2(pu*it.quantidade):null;
+    if(t!=null)tot+=t;else semPreco++;
+    if(it.valor_unit_estimado)totEst+=it.valor_unit_estimado*it.quantidade;
+    if(pu!=null&&it.valor_unit_estimado&&pu>it.valor_unit_estimado)acima++;
+    return{it,cp,mg,pu,t,propria:it.margem!=null};
+  });
+  return{linhas,tot:r2(tot),totEst,acima,semPreco,geral};
+}
+// Valor por extenso em reais.
+function extenso(v){
+  const U=['','um','dois','três','quatro','cinco','seis','sete','oito','nove','dez','onze','doze','treze','quatorze','quinze','dezesseis','dezessete','dezoito','dezenove'],
+    D=['','','vinte','trinta','quarenta','cinquenta','sessenta','setenta','oitenta','noventa'],
+    C=['','cento','duzentos','trezentos','quatrocentos','quinhentos','seiscentos','setecentos','oitocentos','novecentos'];
+  const ate999=n=>{if(n===100)return'cem';const c=Math.floor(n/100),r=n%100,p=[];if(c)p.push(C[c]);if(r<20){if(r)p.push(U[r])}else{p.push(D[Math.floor(r/10)]);if(r%10)p.push(U[r%10])}return p.join(' e ')};
+  const inteiro=n=>{if(!n)return'zero';const g=[['',''],['mil','mil'],['milhão','milhões'],['bilhão','bilhões']];const partes=[];let i=0;
+    while(n>0){const k=n%1000;if(k)partes.unshift({w:i===1&&k===1?'mil':ate999(k)+(i?' '+g[i][k>1?1:0]:''),k});n=Math.floor(n/1000);i++}
+    let out=partes[0].w;for(let j=1;j<partes.length;j++){const p=partes[j];out+=(j===partes.length-1&&(p.k<100||p.k%100===0)?' e ':' ')+p.w}return out};
+  const r=Math.floor(v),c=Math.round((v-r)*100);
+  const s=[];if(r)s.push(inteiro(r)+(r===1?' real':(r%1000000===0?' de reais':' reais')));if(c)s.push(ate999(c)+(c===1?' centavo':' centavos'));
+  return s.join(' e ')||'zero real';
+}
+function openDadosProposta(){
+  kind='proposta';const l=L.find(x=>x.id===curLic),e=EMP;editing={};
+  $('#frm').innerHTML=`<h2>Dados da proposta</h2><div class="fg">
+  <fieldset><legend>Sua empresa (vale para todas as propostas)</legend>
+  ${fld('e_nome','Razão social',e.nome)}${fld('e_cnpj','CNPJ',e.cnpj)}${fld('e_endereco','Endereço',e.endereco)}${fld('e_telefone','Telefone',e.telefone)}${fld('e_email','E-mail',e.email,'email')}${fld('e_responsavel','Quem assina',e.responsavel)}${fld('e_cargo','Cargo',e.cargo)}</fieldset>
+  <fieldset><legend>Esta proposta</legend>
+  ${fld('l_proposta_validade_dias','Validade da proposta (dias)',l.proposta_validade_dias??60,'number')}${fld('l_proposta_prazo_entrega','Prazo de entrega / execução',l.proposta_prazo_entrega)}
+  <label style="grid-column:1/-1"><span>Condições e observações</span><textarea name="l_proposta_condicoes">${esc(l.proposta_condicoes||'Nos preços propostos estão incluídos todos os custos, tributos, encargos sociais, frete e demais despesas necessárias ao cumprimento integral do objeto.')}</textarea></label></fieldset></div>
+  <div class="act"><span class="sp"></span><button type="button" id="bcan">Cancelar</button><button class="pri" type="submit">Salvar</button></div>`;
+  $('#dlg').showModal();
+}
+async function salvarDadosProposta(fd){
+  const e={},l={};for(const [k,v] of fd){if(k.startsWith('e_'))e[k.slice(2)]=String(v).trim()||null;if(k.startsWith('l_'))l[k.slice(2)]=String(v).trim()||null}
+  l.proposta_validade_dias=+l.proposta_validade_dias||60;if(!e.nome)e.nome=EMP.nome;
+  const a=await sb.from('empresas').update(e).eq('id',EMP.id);if(a.error)return err(a.error,'salvar os dados da empresa');
+  const b=await sb.from('licitacoes').update(l).eq('id',curLic);if(b.error)return err(b.error,'salvar a proposta');
+  Object.assign(EMP,e);$('#tit').textContent='Licitações '+EMP.nome;$('#dlg').close();await carregar();
+}
+function propostaHTML(l){
+  const P=propostaDe(l),e=EMP,hoje=new Date().toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'});
+  const cidade=(e.endereco||'').split(/[,–-]/).map(s=>s.trim()).filter(Boolean).slice(-2,-1)[0]||'';
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Proposta ${esc(l.edital||'')} - ${esc(e.nome)}</title>
+<style>@page{size:A4;margin:18mm 16mm}body{font:11pt/1.45 Arial,Helvetica,sans-serif;color:#111;margin:0}
+h1{font-size:15pt;text-align:center;margin:18px 0 14px;letter-spacing:.5px}.cab{border-bottom:2px solid #111;padding-bottom:8px}.cab b{font-size:13pt}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:9.5pt}th,td{border:1px solid #444;padding:4px 6px;vertical-align:top}th{background:#eee}
+.n{text-align:right;white-space:nowrap}.tot td{font-weight:bold}.ass{margin-top:48px;text-align:center}.ass div{border-top:1px solid #111;width:300px;margin:0 auto;padding-top:4px}
+p{margin:6px 0}@media screen{body{max-width:800px;margin:20px auto;padding:0 16px}}</style></head><body>
+<div class="cab"><b>${esc(e.nome)}</b><br>${e.cnpj?'CNPJ: '+esc(e.cnpj)+'<br>':''}${e.endereco?esc(e.endereco)+'<br>':''}${[e.telefone,e.email].filter(Boolean).map(esc).join(' · ')}</div>
+<h1>PROPOSTA COMERCIAL</h1>
+<p>Ao(À) <b>${esc(l.orgao||'')}</b></p>
+<p>Ref.: ${esc(l.modalidade||'Licitação')} nº ${esc(l.edital||'')}${l.sessao?' · sessão em '+fmtD(l.sessao):''}</p>
+<p>Objeto: ${esc(l.objeto||'')}</p>
+<p>Apresentamos nossa proposta para o fornecimento do objeto acima, conforme especificações do edital:</p>
+<table><thead><tr><th>Item</th><th>Descrição</th><th>Unid.</th><th class="n">Qtd</th><th class="n">Preço unitário</th><th class="n">Preço total</th></tr></thead><tbody>
+${P.linhas.map(x=>`<tr><td>${esc(x.it.numero??'')}</td><td>${esc(x.it.descricao)}</td><td>${esc(x.it.unidade||'')}</td><td class="n">${esc(Number(x.it.quantidade).toLocaleString('pt-BR'))}</td><td class="n">${brl2(x.pu)}</td><td class="n">${brl2(x.t)}</td></tr>`).join('')}
+<tr class="tot"><td colspan="5">VALOR GLOBAL DA PROPOSTA</td><td class="n">${brl2(P.tot)}</td></tr></tbody></table>
+<p><b>Valor global:</b> ${brl2(P.tot)} (${esc(extenso(P.tot))}).</p>
+<p><b>Validade da proposta:</b> ${esc(l.proposta_validade_dias??60)} dias a contar da data de abertura da sessão.</p>
+${l.proposta_prazo_entrega?`<p><b>Prazo de entrega/execução:</b> ${esc(l.proposta_prazo_entrega)}</p>`:''}
+${l.proposta_condicoes?`<p>${esc(l.proposta_condicoes)}</p>`:''}
+<p>Declaramos estar de acordo com todas as condições estabelecidas no edital e seus anexos.</p>
+<p style="margin-top:22px">${esc(cidade?cidade+', ':'')}${hoje}.</p>
+<div class="ass"><div>${esc(e.responsavel||'Representante legal')}${e.cargo?'<br>'+esc(e.cargo):''}<br>${esc(e.nome)}</div></div>
+<script>addEventListener('load',()=>setTimeout(()=>print(),300))<\/script></body></html>`;
+}
+function gerarPDF(){
+  const l=L.find(x=>x.id===curLic),P=propostaDe(l);
+  if(P.semPreco)status(`Atenção: ${P.semPreco} item(ns) sem preço saíram em branco na proposta.`);
+  const w=window.open('','_blank');if(!w)return status('O navegador bloqueou a janela da proposta. Permita pop-ups para este site.');
+  w.document.open();w.document.write(propostaHTML(l));w.document.close();
+}
+async function baixarExcel(){
+  const l=L.find(x=>x.id===curLic),P=propostaDe(l),X=await xlsx();
+  const rows=[[EMP.nome],[EMP.cnpj?'CNPJ '+EMP.cnpj:''],[],['Proposta comercial'],['Órgão',l.orgao||''],['Edital',l.edital||''],['Objeto',l.objeto||''],[],
+    ['Item','Descrição','Unidade','Quantidade','Custo (campeão)','Margem %','Preço unitário','Preço total'],
+    ...P.linhas.map(x=>[x.it.numero??'',x.it.descricao,x.it.unidade||'',+x.it.quantidade,x.cp?x.cp.p:'',x.mg,x.pu??'',x.t??'']),
+    [],['','VALOR GLOBAL','','','','','',P.tot],['','Por extenso',extenso(P.tot)]];
+  const ws=X.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:6},{wch:60},{wch:8},{wch:10},{wch:14},{wch:9},{wch:14},{wch:16}];
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Proposta');
+  X.writeFile(wb,`proposta-${String(l.edital||'licitacao').replace(/[^\w-]+/g,'_')}.xlsx`);
+}
+
 function render(){
   if(!EMP)return;
   kpis();
@@ -485,6 +574,7 @@ function openCert(c){
 }
 $('#frm').addEventListener('submit',async ev=>{
   ev.preventDefault();
+  if(kind==='proposta')return salvarDadosProposta(new FormData(ev.target));
   if(kind==='revisao'){
     const {c}=REVISAO,fd=new FormData(ev.target);
     for(const [k,v] of fd){if(!k.startsWith('p_'))continue;const iid=k.slice(2),atual=preco(c.id,iid);const nv=v===''?null:+v;if(nv!==atual)await salvarPreco(c.id,iid,nv)}
@@ -540,9 +630,10 @@ $('#main').addEventListener('click',async ev=>{
   if(t.dataset.ped){const c=CT.find(x=>x.id===t.dataset.ped);navigator.clipboard?.writeText(pedidoTexto(c)).then(()=>{t.textContent='Copiado! Cole no e-mail ou WhatsApp';setTimeout(()=>render(),2500)},()=>status('Não foi possível copiar.'));return}
   if(t.dataset.rmc){if(!t.classList.contains('arm')){t.classList.add('arm','del');t.textContent='Confirmar';return}const {error}=await sb.from('cotacoes').delete().eq('id',t.dataset.rmc);if(error)return err(error,'remover');return carregar()}
   if(t.id==='usarProp'){const l=L.find(x=>x.id===curLic);await save('licitacoes',{id:l.id,valor_proposto:Math.round(+t.dataset.v*100)/100}).catch(()=>{});status('Valor proposto atualizado na licitação.');return}
-  if(t.id==='copProp'){const l=L.find(x=>x.id===curLic),m=+(l.margem??20)/100,cots=CT.filter(c=>c.licitacao_id===l.id);
-    const linhas=itensDe(l.id).map(it=>{const cp=campeao(it,cots),pu=cp?Math.round(cp.p*(1+m)*100)/100:'';return [it.numero??'',it.descricao,it.unidade||'',it.quantidade,String(pu).replace('.',','),pu===''?'':String(Math.round(pu*it.quantidade*100)/100).replace('.',',')].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')});
-    navigator.clipboard?.writeText(['Item;Descrição;Unidade;Quantidade;Preço unitário;Total',...linhas].join('\n')).then(()=>{t.textContent='Copiado!';setTimeout(()=>t.textContent='Copiar proposta (planilha)',1500)},()=>status('Não foi possível copiar.'));return}
+  if(t.id==='pdfProp')return gerarPDF();
+  if(t.id==='xlsProp')return baixarExcel().catch(e=>err(e,'gerar a planilha'));
+  if(t.id==='dadosProp')return openDadosProposta();
+  if(t.id==='margemTodos'){const ids=itensDe(curLic).filter(i=>i.margem!=null).map(i=>i.id);const {error}=await sb.from('itens').update({margem:null}).in('id',ids);if(error)return err(error,'aplicar a margem');IT.forEach(i=>{if(ids.includes(i.id))i.margem=null});render();return}
   if(t.id==='csv'){
     const cols=['orgao','edital','objeto','modalidade','portal','uf','link','status','responsavel','valor_estimado','valor_proposto','sessao','vencedor','valor_vencedor'];
     const csv=[cols.join(';'),...L.map(l=>cols.map(c=>'"'+String(c==='status'?stName(l.status):l[c]??'').replace(/"/g,'""')+'"').join(';'))].join('\n');
@@ -581,6 +672,7 @@ $('#main').addEventListener('change',ev=>{
   if(s.dataset.pr){const [cid,iid]=s.dataset.pr.split('|');salvarPreco(cid,iid,s.value).then(render)}
   if(s.id==='margem'){const l=L.find(x=>x.id===curLic);l.margem=+s.value||0;sb.from('licitacoes').update({margem:l.margem}).eq('id',l.id).then(({error})=>error&&err(error,'salvar a margem'));render()}
   if(s.dataset.up)uploadOrcamento(s);
+  if(s.dataset.mg){const it=IT.find(i=>i.id===s.dataset.mg);const v=s.value===''?null:+s.value;it.margem=v;sb.from('itens').update({margem:v}).eq('id',it.id).then(({error})=>error&&err(error,'salvar a margem do item'));render()}
   if(s.id==='vdes'){verDesc=s.checked;render()}
 });
 $('#main').addEventListener('input',ev=>{if(ev.target.id==='q'){q=ev.target.value;render()}});
@@ -624,7 +716,7 @@ async function iniciar2(){
   const {data:{session}}=await sb.auth.getSession();
   if(!session)return telaLogin();
   user=session.user;
-  const {data:m}=await sb.from('membros').select('empresa_id, empresas(id,nome)').limit(1).maybeSingle();
+  const {data:m}=await sb.from('membros').select('empresa_id, empresas(*)').limit(1).maybeSingle();
   if(!m)return telaEmpresa();
   EMP=m.empresas;
   $('#tit').textContent='Licitações '+EMP.nome;
