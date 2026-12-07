@@ -100,10 +100,13 @@ const ACTIVE=['analise','participar','enviada','disputa'];
 const stName=k=>(ST.find(s=>s[0]===k)||[k,k])[1];
 const MOD=['Pregão eletrônico','Pregão presencial','Concorrência','Concorrência eletrônica','Tomada de preços','Dispensa','Inexigibilidade','RDC','Outra'];
 const PRZ=[['sessao','Sessão pública'],['esclarecimento','Esclarecimentos'],['impugnacao','Impugnação'],['docs','Entrega de documentos'],['recurso','Recurso']];
-const DOCS=['CND Federal (Receita/PGFN)','CRF – FGTS','CNDT – Trabalhista','CND Estadual','CND Municipal','Certidão de falência','Balanço patrimonial','Registro CREA/CAU','Atestado de capacidade técnica','Outro'];
+const DOCS=['CND Federal (Receita/PGFN)','CRF – FGTS','CNDT – Trabalhista','CND Estadual','CND Municipal','Certidão de falência','Balanço patrimonial','Registro CREA/CAU','Atestado de capacidade técnica','Contrato social / ato constitutivo','Cartão CNPJ','Inscrição estadual/municipal','SICAF','Outro'];
+// Igual ao catálogo da função analisar-edital (supabase/functions/_shared/catalogo.ts), sem os padrões de busca.
+const CATALOGO=[['cnd_federal','CND Federal (Receita/PGFN)',1],['fgts','CRF – FGTS',1],['cndt','CNDT – Trabalhista',1],['estadual','CND Estadual',1],['municipal','CND Municipal',1],['falencia','Certidão de falência',1],['balanco','Balanço patrimonial',1],['crea','Registro CREA/CAU',1],['atestado','Atestado de capacidade técnica',1],['contrato_social','Contrato social / ato constitutivo',1],['cnpj','Cartão CNPJ',1],['inscricao','Inscrição estadual/municipal',1],['patrimonio','Capital social ou patrimônio líquido mínimo',0],['indices','Índices contábeis (LG, SG, LC)',0],['garantia','Garantia de proposta',0],['visita','Visita técnica ou declaração de vistoria',0],['sicaf','Cadastro no SICAF',1,'SICAF'],['declaracoes','Declarações (menor, reserva de cargos etc.)',0]];
+const catItem=k=>{const c=CATALOGO.find(x=>x[0]===k)||[k,k,0];return{chave:c[0],nome:c[1],certidao:c[2]?(c[3]||c[1]):null}};
 const UFS=['AC','AL','AM','AP','BA','CE','DF','ES','GO','MA','MG','MS','MT','PA','PB','PE','PI','PR','RJ','RN','RO','RR','RS','SC','SE','SP','TO'];
 const NUM=['valor_estimado','valor_proposto','valor_vencedor'];
-let L=[],C=[],O=[],DESC=new Set(),F={palavras:'',ufs:[],valor_min:0},COL={},EMP=null,user=null;
+let L=[],C=[],O=[],X=[],DESC=new Set(),F={palavras:'',ufs:[],valor_min:0},COL={},EMP=null,user=null;
 const sb=window.supabase&&window.CONFIG?supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_ANON_KEY):null;
 
 const parseD=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0)):null};
@@ -119,12 +122,13 @@ const err=(e,what)=>{status(`Não foi possível ${what}: ${e.message||e}`);conso
 
 /* ---------- dados ---------- */
 async function carregar(){
-  const [l,c,f]=await Promise.all([
+  const [l,c,f,x]=await Promise.all([
     sb.from('licitacoes').select('*').eq('empresa_id',EMP.id),
     sb.from('certidoes').select('*').eq('empresa_id',EMP.id),
-    sb.from('filtros').select('*').eq('empresa_id',EMP.id).maybeSingle()]);
+    sb.from('filtros').select('*').eq('empresa_id',EMP.id).maybeSingle(),
+    sb.from('exigencias').select('*').eq('empresa_id',EMP.id)]);
   if(l.error)return err(l.error,'carregar as licitações');
-  L=l.data;C=c.data||[];if(f.data)F=f.data;
+  L=l.data;C=c.data||[];X=x.data||[];if(f.data)F=f.data;
   await carregarOps();render();
 }
 async function carregarOps(){
@@ -150,6 +154,20 @@ async function del(tab,id){const {error}=await sb.from(tab).delete().eq('id',id)
 const prazosDe=l=>PRZ.filter(p=>l[p[0]]).map(p=>({l,tipo:p[1],data:l[p[0]],d:days(l[p[0]])}));
 const certSit=c=>{const d=days(c.validade);if(d==null)return['Sem validade',''];if(d<0)return['Vencida','late'];if(d<=15)return['Vence '+rel(d),d<=7?'hot':'warm'];return['Válida','ok']};
 const desc=l=>l.valor_estimado&&l.valor_proposto?((1-l.valor_proposto/l.valor_estimado)*100):null;
+// Cruza cada exigência com o cofre de certidões, olhando a validade na data da sessão.
+function checklist(l){
+  const ref=parseD(l.sessao)||today();
+  return X.filter(x=>x.licitacao_id===l.id).map(x=>{
+    const c=catItem(x.chave);let st,cls,info='';
+    if(!c.certidao){st=x.atendido?'Pronto':'Providenciar';cls=x.atendido?'ok':'warm'}
+    else{const cs=C.filter(y=>y.nome===c.certidao).sort((a,b)=>(b.validade||'9').localeCompare(a.validade||'9'));const m=cs[0];
+      if(!m){st='Faltando';cls='late'}
+      else if(!m.validade){st='No cofre';cls='ok'}
+      else{const v=parseD(m.validade);info='válida até '+fmtD(m.validade);if(v<today()){st='Vencida';cls='late'}else if(v<ref){st='Vence antes da sessão';cls='hot'}else{st='OK';cls='ok'}}}
+    return{...x,...c,st,cls,info};
+  }).sort((a,b)=>CATALOGO.findIndex(c=>c[0]===a.chave)-CATALOGO.findIndex(c=>c[0]===b.chave));
+}
+const resumo=l=>{const k=checklist(l);if(!k.length)return null;const ok=k.filter(i=>i.cls==='ok').length;return{ok,n:k.length,ruim:k.some(i=>i.cls==='late'||i.cls==='hot')}};
 const norm=t=>String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 const kws=()=>norm(F.palavras).split(',').map(x=>x.trim()).filter(Boolean);
 const bate=o=>{const k=kws(),t=norm(o.objeto);return (!k.length||k.some(w=>t.includes(w)))&&(+o.valor||0)>=(+F.valor_min||0)};
@@ -160,10 +178,12 @@ function kpis(){
   const prox=at.flatMap(prazosDe).filter(p=>p.d!=null&&p.d>=0&&p.d<=7).length;
   const cert=C.filter(c=>{const d=days(c.validade);return d!=null&&d<=15}).length;
   const g=L.filter(l=>l.status==='ganha').length,p=L.filter(l=>l.status==='perdida').length;
+  const pend=at.filter(l=>resumo(l)?.ruim).length;
   const novas=O.filter(o=>!DESC.has(o.id)&&bate(o)&&!L.some(l=>l.pncp_id===o.id)).length;
   $('#kpis').innerHTML=[
     [at.length,'licitações em andamento'],[brl(emDisp),'valor em disputa'],
     [prox,'prazos nos próximos 7 dias',prox>0],[cert,'certidões vencidas ou a vencer em 15 dias',cert>0],
+    [pend,'licitações com documento faltando ou vencido',pend>0],
     [novas,'oportunidades abertas no seu filtro'],
     [g+p?Math.round(g/(g+p)*100)+'%':'—',`taxa de sucesso (${g} ganhas, ${p} perdidas)`]
   ].map(k=>`<div class="kpi${k[2]?' alert':''}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join('');
@@ -189,8 +209,8 @@ function vLic(){
   return `<div class="view"><div class="tools"><input id="q" type="search" placeholder="Buscar órgão, edital, objeto…" value="${esc(q)}" aria-label="Buscar">
   <select id="fs" aria-label="Filtrar status"><option value="ativas">Em andamento</option><option value="todas">Todas</option>${ST.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join('')}</select>
   <button class="pri" id="nova">+ Nova licitação</button><button id="csv">Copiar CSV</button></div>
-  ${rows.length?`<table class="stack"><thead><tr><th>Edital / órgão</th><th>Objeto</th><th>Sessão</th><th>Status</th><th class="num">Estimado</th><th class="num">Proposto</th><th class="num">Desconto</th></tr></thead><tbody>
-  ${rows.map(l=>{const d=desc(l),sd=days(l.sessao);return `<tr data-edit="${esc(l.id)}"><td><b>${esc(l.edital)}</b><div class="sub">${esc(l.orgao)}</div></td><td>${esc(l.objeto)}<div class="sub">${esc(l.modalidade||'')}${l.portal?' · '+esc(l.portal):''}${l.uf?' · '+esc(l.uf):''}${l.responsavel?' · '+esc(l.responsavel):''}${/^https:\/\//.test(l.link||'')?` · <a href="${esc(l.link)}" target="_blank" rel="noopener">edital</a>`:''}</div></td><td style="white-space:nowrap">${fmtD(l.sessao)}${sd!=null&&ACTIVE.includes(l.status)?`<div><span class="pill ${urg(sd)}">${rel(sd)}</span></div>`:''}</td><td><select data-st="${esc(l.id)}" aria-label="Status">${ST.map(s=>`<option value="${s[0]}"${s[0]===l.status?' selected':''}>${s[1]}</option>`).join('')}</select></td><td class="num">${brl(l.valor_estimado)}</td><td class="num">${brl(l.valor_proposto)}</td><td class="num">${d==null?'—':d.toFixed(1).replace('.',',')+'%'}</td></tr>`}).join('')}</tbody></table>`:`<p class="empty">Nenhuma licitação encontrada${q||fs!=='todas'?' com esses filtros':''}.</p>`}</div>`;
+  ${rows.length?`<table class="stack"><thead><tr><th>Edital / órgão</th><th>Objeto</th><th>Sessão</th><th>Status</th><th class="num">Estimado</th><th class="num">Proposto</th><th class="num">Desconto</th><th>Documentos</th></tr></thead><tbody>
+  ${rows.map(l=>{const d=desc(l),sd=days(l.sessao);return `<tr data-edit="${esc(l.id)}"><td><b>${esc(l.edital)}</b><div class="sub">${esc(l.orgao)}</div></td><td>${esc(l.objeto)}<div class="sub">${esc(l.modalidade||'')}${l.portal?' · '+esc(l.portal):''}${l.uf?' · '+esc(l.uf):''}${l.responsavel?' · '+esc(l.responsavel):''}${/^https:\/\//.test(l.link||'')?` · <a href="${esc(l.link)}" target="_blank" rel="noopener">edital</a>`:''}</div></td><td style="white-space:nowrap">${fmtD(l.sessao)}${sd!=null&&ACTIVE.includes(l.status)?`<div><span class="pill ${urg(sd)}">${rel(sd)}</span></div>`:''}</td><td><select data-st="${esc(l.id)}" aria-label="Status">${ST.map(s=>`<option value="${s[0]}"${s[0]===l.status?' selected':''}>${s[1]}</option>`).join('')}</select></td><td class="num">${brl(l.valor_estimado)}</td><td class="num">${brl(l.valor_proposto)}</td><td class="num">${d==null?'—':d.toFixed(1).replace('.',',')+'%'}</td><td>${(r=>r?`<span class="pill ${r.ruim?'late':r.ok===r.n?'ok':'warm'}">${r.ok}/${r.n} ok</span>`:'<span class="sub">—</span>')(resumo(l))}</td></tr>`}).join('')}</tbody></table>`:`<p class="empty">Nenhuma licitação encontrada${q||fs!=='todas'?' com esses filtros':''}.</p>`}</div>`;
 }
 function vCert(){
   const rows=[...C].sort((a,b)=>(a.validade||'9').localeCompare(b.validade||'9'));
@@ -246,9 +266,19 @@ function openLic(l){
   ${fld('valor_estimado','Valor estimado (R$)',e.valor_estimado,'number')}${fld('valor_proposto','Valor proposto (R$)',e.valor_proposto,'number')}
   <fieldset><legend>Prazos</legend>${PRZ.map(p=>fld(p[0],p[1],e[p[0]],'datetime-local')).join('')}</fieldset>
   ${fld('vencedor','Vencedor (resultado)',e.vencedor)}${fld('valor_vencedor','Valor vencedor (R$)',e.valor_vencedor,'number')}
-  <label class="w"><span>Observações</span><textarea name="obs">${esc(e.obs||'')}</textarea></label></div>${acts(l)}`;
+  <label class="w"><span>Observações</span><textarea name="obs">${esc(e.obs||'')}</textarea></label></div>
+  ${l?`<section id="ck">${vChecklist(l)}</section>`:'<p class="note">Salve a licitação para montar o checklist de documentos.</p>'}${acts(l)}`;
   $('#dlg').showModal();
 }
+function vChecklist(l){
+  const k=checklist(l),tem=new Set(k.map(i=>i.chave));
+  return `<h2 style="margin-top:22px">Checklist de habilitação</h2>
+  <p class="note">${l.edital_lido_em?`Lido do edital ${esc(l.edital_arquivo||'')} em ${esc(new Date(l.edital_lido_em).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}))}. Confira no edital: a leitura automática pode deixar passar algo.`:l.pncp_id?'Clique em "Ler edital do PNCP" para montar a lista automaticamente.':'Esta licitação não veio do PNCP: adicione as exigências manualmente.'}${l.edital_erro?` <b style="color:var(--hot)">${esc(l.edital_erro)}</b>`:''}</p>
+  ${k.length?`<ul class="due">${k.map(i=>`<li style="cursor:default;grid-template-columns:minmax(0,1fr) auto"><div><div class="t">${!i.certidao?`<label style="display:inline-flex;gap:8px;align-items:center"><input type="checkbox" data-atx="${esc(i.id)}" style="width:20px;min-height:20px"${i.atendido?' checked':''}> ${esc(i.nome)}</label>`:esc(i.nome)}</div><div class="s">${esc(i.info)}${i.info&&i.trecho?' · ':''}${i.trecho?`<i>${esc(i.trecho.slice(0,220))}</i>`:''}${i.origem==='manual'?' (adicionada à mão)':''}</div></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><span class="pill ${i.cls}">${esc(i.st)}</span><button type="button" data-rmx="${esc(i.id)}" aria-label="Remover exigência" style="min-height:36px;padding:0 10px">×</button></div></li>`).join('')}</ul>`:'<p class="empty">Nenhuma exigência ainda.</p>'}
+  <div class="tools" style="margin-top:10px">${l.pncp_id?`<button type="button" class="pri" id="ler">${l.edital_lido_em?'Ler o edital de novo':'Ler edital do PNCP'}</button>`:''}
+  <select id="addsel" aria-label="Exigência para adicionar">${CATALOGO.filter(c=>!tem.has(c[0])).map(c=>`<option value="${c[0]}">${esc(c[1])}</option>`).join('')}</select><button type="button" id="addx">+ Adicionar</button></div>`;
+}
+async function refazCk(){await carregar();const l=L.find(x=>x.id===editing.id);if(l&&$('#ck')){editing={...editing,edital_lido_em:l.edital_lido_em,edital_arquivo:l.edital_arquivo,edital_erro:l.edital_erro};$('#ck').innerHTML=vChecklist(l)}}
 function openCert(c){
   kind='certidoes';editing=c?{...c}:{nome:DOCS[0]};const e=editing;
   $('#frm').innerHTML=`<h2>${c?'Editar certidão':'Nova certidão'}</h2><div class="fg">
@@ -262,11 +292,21 @@ $('#frm').addEventListener('submit',async ev=>{
   const fd=new FormData(ev.target),r={...editing};
   for(const [k,v] of fd)r[k]=NUM.includes(k)?(v===''?null:+v):String(v).trim();
   if(kind==='licitacoes'&&!r.orgao&&!r.edital){ev.target.querySelector('[name=orgao]').focus();return}
-  delete r.criado_em;
+  delete r.criado_em;['edital_lido_em','edital_arquivo','edital_erro'].forEach(k=>delete r[k]);
   try{await save(kind,r);$('#dlg').close()}catch(e){}
+});
+$('#frm').addEventListener('change',async ev=>{
+  const id=ev.target.dataset.atx;if(!id)return;
+  const {error}=await sb.from('exigencias').update({atendido:ev.target.checked}).eq('id',id);if(error)return err(error,'marcar');refazCk();
 });
 $('#frm').addEventListener('click',async ev=>{
   if(ev.target.id==='bcan')$('#dlg').close();
+  if(ev.target.id==='ler'){const b=ev.target;b.disabled=true;b.textContent='Lendo o edital… pode levar até 1 minuto';
+    const {data,error}=await sb.functions.invoke('analisar-edital',{body:{licitacao_id:editing.id}});
+    if(error){let m=error.message;try{m=(await error.context.json()).erro||m}catch(e){}status('Leitura do edital: '+m)}else status(`Edital lido: ${data.encontradas.length} exigências encontradas.`);
+    return refazCk()}
+  if(ev.target.id==='addx'){const k=$('#addsel').value;if(!k)return;const {error}=await sb.from('exigencias').insert({empresa_id:EMP.id,licitacao_id:editing.id,chave:k,origem:'manual'});if(error)return err(error,'adicionar');return refazCk()}
+  if(ev.target.dataset.rmx){const {error}=await sb.from('exigencias').delete().eq('id',ev.target.dataset.rmx);if(error)return err(error,'remover');return refazCk()}
   if(ev.target.id==='bdel'){const b=ev.target;if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Confirmar exclusão';return}await del(kind,editing.id);$('#dlg').close()}
 });
 
