@@ -88,7 +88,7 @@ legend{font-weight:800;padding:0 6px}
 <p class="note" id="st" style="color:#bdb9af"></p>
 </div></header>
 </div></header>
-<nav id="nav" hidden><a href="#painel" data-v="painel">Painel</a><a href="#licitacoes" data-v="licitacoes">Licitações</a><a href="#certidoes" data-v="certidoes">Certidões</a><a href="#oportunidades" data-v="oportunidades">Oportunidades PNCP</a><a href="#cotacao" data-v="cotacao">Cotação</a><a href="#contratos" data-v="contratos">Contratos</a><a href="#precos" data-v="precos">Preços PNCP</a><a href="#fornecedores" data-v="fornecedores">Fornecedores</a></nav>
+<nav id="nav" hidden><a href="#painel" data-v="painel">Painel</a><a href="#licitacoes" data-v="licitacoes">Licitações</a><a href="#certidoes" data-v="certidoes">Certidões</a><a href="#oportunidades" data-v="oportunidades">Oportunidades PNCP</a><a href="#cotacao" data-v="cotacao">Cotação</a><a href="#contratos" data-v="contratos">Contratos</a><a href="#precos" data-v="precos">Preços PNCP</a><a href="#fornecedores" data-v="fornecedores">Fornecedores</a><a href="#concorrentes" data-v="concorrentes">Concorrentes</a><a href="#placar" data-v="placar">Placar</a><a href="#agenda" data-v="agenda">Agenda</a></nav>
 <main class="band"><div class="wrap" id="main"><p class="sub">Carregando…</p></div></main>
 <dialog id="dlg"><form id="frm"></form></dialog>
 <script>
@@ -600,13 +600,115 @@ function novoContrato(l){
   openGen('contratos',l?{licitacao_id:l.id,orgao:l.orgao,objeto:l.objeto,valor_inicial:l.valor_vencedor||l.valor_proposto,status:'vigente',inicio:isoLocal(today()).slice(0,10),fim:isoLocal(fim).slice(0,10)}:{status:'vigente'},'Novo contrato',CAMPOS_CON);
 }
 
+/* ---------- concorrentes ---------- */
+let CQ={texto:'',uf:'',meses:12,res:null,busy:false};
+async function buscarConc(){CQ.busy=true;render();const {data,error}=await sb.rpc('concorrentes',{uf_:CQ.uf||null,texto:CQ.texto||null,meses:+CQ.meses||12});CQ.busy=false;if(error){err(error,'analisar concorrentes');CQ.res=[]}else CQ.res=data;render()}
+function vConc(){
+  const r=CQ.res,ufs=F.ufs.length?F.ufs:UFS,tot=r?r.reduce((s,x)=>s+(+x.valor_total||0),0):0;
+  return `<div class="view"><h2>Quem vence na sua região</h2>
+  <p class="note">Fornecedores que mais venceram itens homologados no PNCP. Use palavras do seu ramo para ver só os concorrentes diretos. Depende do histórico de preços carregado na aba Preços PNCP.</p>
+  <form id="cq" class="tools" style="margin-top:12px"><input name="texto" placeholder="Ex.: concreto, pavimentação, meio-fio" value="${esc(CQ.texto)}" style="max-width:none;flex:3 1 240px">
+  <select name="uf" aria-label="Estado"><option value="">Todos os estados</option>${ufs.map(u=>`<option${u===CQ.uf?' selected':''}>${u}</option>`).join('')}</select>
+  <select name="meses" aria-label="Período">${[[6,'6 meses'],[12,'12 meses'],[24,'24 meses']].map(([v,t])=>`<option value="${v}"${+CQ.meses===v?' selected':''}>${t}</option>`).join('')}</select>
+  <button class="pri" type="submit"${CQ.busy?' disabled':''}>${CQ.busy?'Analisando…':'Analisar'}</button></form>
+  ${r?(r.length?`<div class="scroll"><table class="stack"><thead><tr><th>Concorrente</th><th class="num">Itens vencidos</th><th class="num">Licitações</th><th class="num">Órgãos</th><th class="num">Valor ganho</th><th class="num">Participação</th><th class="num">Desconto mediano</th><th>Última vitória</th><th>Principais órgãos</th></tr></thead><tbody>
+  ${r.map(x=>`<tr style="cursor:default"><td><b>${esc(x.fornecedor)}</b><div class="sub">${esc(x.fornecedor_cnpj||'')}</div></td><td class="num">${esc(x.vitorias)}</td><td class="num">${esc(x.compras)}</td><td class="num">${esc(x.orgaos)}</td><td class="num">${brl(x.valor_total)}</td><td class="num">${tot?pct(x.valor_total/tot):'—'}</td><td class="num">${pct(x.desconto_mediano)}</td><td>${fmtD(x.ultima)}</td><td class="sub">${(x.principais_orgaos||[]).map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Nenhum vencedor encontrado com esses filtros. Carregue o histórico do estado na aba Preços PNCP ou use palavras mais gerais.</p>'):''}</div>`;
+}
+
+/* ---------- placar ---------- */
+const MOTIVOS=['','Preço acima do vencedor','Inabilitação (documentos)','Proposta desclassificada','Recurso perdido','Desistência / não participou','Licitação cancelada ou deserta','Outro'];
+function vPlacar(){
+  const disp=L.filter(l=>['enviada','disputa','ganha','perdida'].includes(l.status)),g=L.filter(l=>l.status==='ganha'),p=L.filter(l=>l.status==='perdida');
+  const vg=soma(g,l=>l.valor_proposto||l.valor_vencedor),vp=soma(p,l=>l.valor_proposto);
+  const meses=[...Array(12)].map((_,i)=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-11+i);return d});
+  const doMes=(d,st)=>L.filter(l=>st.includes(l.status)&&parseD(l.sessao)&&parseD(l.sessao).getMonth()===d.getMonth()&&parseD(l.sessao).getFullYear()===d.getFullYear()).length;
+  const mx=Math.max(1,...meses.map(d=>doMes(d,['ganha','perdida','enviada','disputa'])));
+  const mot={};p.concat(L.filter(l=>l.status==='desistencia')).forEach(l=>{const k=l.motivo_resultado||'Sem motivo informado';mot[k]=(mot[k]||0)+1});
+  const orgs={};disp.forEach(l=>{const o=orgs[l.orgao||'—']??={n:0,g:0};o.n++;if(l.status==='ganha')o.g++});
+  const gap=p.filter(l=>l.valor_proposto>0&&l.valor_vencedor>0).map(l=>l.valor_proposto/l.valor_vencedor-1);
+  const box=(v,t)=>`<div class="kpi" style="background:var(--pan);color:var(--ink)"><b>${esc(v)}</b><span style="color:var(--mut)">${esc(t)}</span></div>`;
+  return `<div class="view"><h2>Placar</h2>
+  <div class="kpis" style="background:var(--line);border-color:var(--line)">${box(disp.length,'licitações disputadas')}${box(g.length,'ganhas')}${box(p.length,'perdidas')}${box(g.length+p.length?Math.round(g.length/(g.length+p.length)*100)+'%':'—','taxa de sucesso')}${box(brl(vg),'valor ganho')}${box(gap.length?pct(med(gap)):'—','quanto nosso preço ficou acima do vencedor (mediana, nas perdidas)')}</div>
+  <div class="grid" style="margin-top:24px"><section><h2>Por mês (data da sessão)</h2>
+  <div class="bars">${meses.map(d=>{const n=doMes(d,['ganha','perdida','enviada','disputa']),w=doMes(d,['ganha']);return `<div class="r"><span>${d.toLocaleDateString('pt-BR',{month:'short',year:'2-digit'}).replace('.','')}</span><div class="tr" style="display:flex"><div class="f g" style="width:${w/mx*100}%"></div><div class="f" style="width:${(n-w)/mx*100}%;opacity:.35"></div></div><span class="n">${w}/${n}</span></div>`}).join('')}</div>
+  <p class="note">Laranja: ganhas. Cinza: demais disputadas.</p>
+  <h2 style="margin-top:24px">Por que perdemos</h2>
+  ${Object.keys(mot).length?`<div class="bars">${Object.entries(mot).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<div class="r" style="grid-template-columns:14em minmax(0,1fr) 2.5em"><span>${esc(k)}</span><div class="tr"><div class="f" style="width:${n/Math.max(...Object.values(mot))*100}%"></div></div><span class="n">${n}</span></div>`).join('')}</div>`:'<p class="empty">Informe o motivo ao marcar uma licitação como perdida.</p>'}
+  </section><section><h2>Por órgão</h2>
+  ${Object.keys(orgs).length?`<table><thead><tr><th>Órgão</th><th class="num">Disputadas</th><th class="num">Ganhas</th></tr></thead><tbody>${Object.entries(orgs).sort((a,b)=>b[1].n-a[1].n).slice(0,15).map(([o,v])=>`<tr style="cursor:default"><td>${esc(o)}</td><td class="num">${v.n}</td><td class="num">${v.g}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">Ainda sem licitações disputadas.</p>'}
+  ${p.length?`<h2 style="margin-top:24px">Perdidas</h2><ul class="due">${p.slice(0,10).map(l=>`<li data-edit="${esc(l.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="t">${esc(l.edital||'')} · ${esc(l.orgao||'')}</div><div class="s">${esc(l.motivo_resultado||'motivo não informado')}${l.vencedor?' · venceu '+esc(l.vencedor):''}</div></div><span class="sub" style="text-align:right">${brl(l.valor_proposto)}<br>vs ${brl(l.valor_vencedor)}</span></li>`).join('')}</ul>`:''}
+  </section></div></div>`;
+}
+
+/* ---------- peças: esclarecimento, impugnação, recurso ---------- */
+const PECAS=[['esclarecimento','Pedido de esclarecimento'],['impugnacao','Impugnação ao edital'],['recurso','Recurso administrativo'],['contrarrazoes','Contrarrazões']];
+// n dias úteis antes (negativo) ou depois (positivo) de uma data; não considera feriados.
+function diasUteis(d,n){const x=new Date(d);x.setHours(12);const passo=n<0?-1:1;let k=Math.abs(n);while(k>0){x.setDate(x.getDate()+passo);if(x.getDay()!==0&&x.getDay()!==6)k--}return x}
+function prazoPeca(tipo,l){
+  const s=parseD(l.sessao);
+  if(tipo==='esclarecimento'||tipo==='impugnacao')return s?{data:diasUteis(s,-3),texto:'até 3 dias úteis antes da abertura (Lei 14.133, art. 164)'}:null;
+  if(tipo==='recurso')return{data:diasUteis(today(),3),texto:'manifestar a intenção logo após o resultado e apresentar as razões em até 3 dias úteis (art. 165)'};
+  return{data:diasUteis(today(),3),texto:'até 3 dias úteis após a intimação do recurso (art. 165, § 4º)'};
+}
+function modeloPeca(tipo,l){
+  const e=EMP,id=`${e.nome}${e.cnpj?', inscrita no CNPJ sob o nº '+e.cnpj:''}${e.endereco?', com sede em '+e.endereco:''}`;
+  const ref=`${l.modalidade||'Licitação'} nº ${l.edital||'___'}`;
+  const chk=checklist(l).filter(i=>i.cls!=='ok').map(i=>'- '+i.nome).join('\n');
+  const T={
+    esclarecimento:`Ao(À) Agente de Contratação / Pregoeiro(a) do(a) ${l.orgao||'___'}\n\nRef.: ${ref}\nObjeto: ${l.objeto||''}\n\n${id}, vem, com fundamento no art. 164 da Lei nº 14.133/2021 e no edital, solicitar os seguintes ESCLARECIMENTOS:\n\n1. [Descreva a dúvida e indique o item do edital]\n\n2. [...]\n\nNestes termos, pede deferimento.`,
+    impugnacao:`Ao(À) Agente de Contratação / Pregoeiro(a) do(a) ${l.orgao||'___'}\n\nRef.: ${ref}\nObjeto: ${l.objeto||''}\n\n${id}, por seu representante legal, vem, tempestivamente, com fundamento no art. 164 da Lei nº 14.133/2021, apresentar\n\nIMPUGNAÇÃO AO EDITAL\n\npelos fatos e fundamentos a seguir.\n\nI. DOS FATOS\n[Transcreva o item do edital impugnado.]\n\nII. DO DIREITO\n[Explique por que a exigência restringe a competição, é desproporcional ou contraria a lei. Ex.: exigências de habilitação devem se limitar ao previsto nos arts. 62 a 70 da Lei 14.133/2021; o art. 9º, I, veda cláusulas que comprometam o caráter competitivo.]\n${chk?`\nExigências do edital que merecem atenção, conforme nosso checklist:\n${chk}\n`:''}\nIII. DO PEDIDO\nRequer o acolhimento desta impugnação, com a retificação do edital e a republicação com reabertura do prazo, nos termos do art. 55, § 1º, da Lei nº 14.133/2021.\n\nNestes termos, pede deferimento.`,
+    recurso:`Ao(À) Agente de Contratação / Pregoeiro(a) do(a) ${l.orgao||'___'}\nPor seu intermédio, à Autoridade Superior\n\nRef.: ${ref}\nObjeto: ${l.objeto||''}\n\n${id}, vem, com fundamento no art. 165, I, da Lei nº 14.133/2021, interpor\n\nRECURSO ADMINISTRATIVO\n\ncontra a decisão que [habilitou / inabilitou / classificou / desclassificou] ${l.vencedor?'a empresa '+l.vencedor:'___'}, pelas razões a seguir.\n\nI. DOS FATOS\n[Resuma a sessão e a decisão recorrida.]\n\nII. DAS RAZÕES\n[Aponte o descumprimento do edital ou da lei: documento vencido ou ausente, preço inexequível (art. 59), atestado incompatível, etc.]\n\nIII. DO PEDIDO\nRequer o conhecimento e o provimento do recurso, para reformar a decisão e [inabilitar/desclassificar a recorrida / habilitar a recorrente], com o prosseguimento do certame.\n\nNestes termos, pede deferimento.`,
+    contrarrazoes:`Ao(À) Agente de Contratação / Pregoeiro(a) do(a) ${l.orgao||'___'}\n\nRef.: ${ref}\nObjeto: ${l.objeto||''}\n\n${id}, vem, com fundamento no art. 165, § 4º, da Lei nº 14.133/2021, apresentar\n\nCONTRARRAZÕES\n\nao recurso interposto por [nome da recorrente], pelos fundamentos a seguir.\n\nI. SÍNTESE DO RECURSO\n[...]\n\nII. DAS RAZÕES PARA MANTER A DECISÃO\n[Demonstre que a proposta e os documentos atendem ao edital.]\n\nIII. DO PEDIDO\nRequer que o recurso seja conhecido e, no mérito, desprovido, mantendo-se a decisão recorrida.\n\nNestes termos, pede deferimento.`,
+  };
+  return T[tipo];
+}
+function openPeca(l,tipo='impugnacao'){
+  kind='peca';editing={id:l.id,tipo};const pz=prazoPeca(tipo,l);
+  $('#frm').innerHTML=`<h2>Peças da licitação</h2>
+  <div class="tools">${PECAS.map(([k,t])=>`<button type="button" data-peca="${k}"${k===tipo?' class="pri"':''}>${t}</button>`).join('')}</div>
+  <p class="note">${pz?`Prazo: <b>${pz.data.toLocaleDateString('pt-BR')}</b> (${esc(pz.texto)}). Confira feriados locais e o que o edital disser.`:'Informe a data da sessão na licitação para calcular o prazo.'} Este é um modelo: revise e complete os trechos entre colchetes antes de protocolar.</p>
+  <textarea id="pecaTxt" style="min-height:52vh;font:14px/1.5 Arial,sans-serif">${esc(modeloPeca(tipo,l))}</textarea>
+  <div class="act"><span class="sp"></span><button type="button" id="bcan">Fechar</button><button type="button" id="copPeca">Copiar texto</button><button type="button" class="pri" id="pdfPeca">Gerar PDF</button></div>`;
+  if(!$('#dlg').open)$('#dlg').showModal();
+}
+function pdfPeca(){
+  const l=L.find(x=>x.id===editing.id),e=EMP,t=$('#pecaTxt').value,nome=(PECAS.find(p=>p[0]===editing.tipo)||[])[1];
+  const w=window.open('','_blank');if(!w)return status('Permita pop-ups para gerar o PDF.');
+  w.document.open();w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(nome)} - ${esc(l.edital||'')}</title><style>@page{size:A4;margin:25mm 20mm}body{font:12pt/1.6 'Times New Roman',serif;color:#111;margin:0}.cab{font:10pt Arial,sans-serif;border-bottom:1px solid #111;padding-bottom:6px;margin-bottom:24px}p{margin:0 0 10px;text-align:justify;white-space:pre-wrap}.ass{margin-top:56px;text-align:center}.ass div{border-top:1px solid #111;width:300px;margin:0 auto;padding-top:4px}@media screen{body{max-width:780px;margin:24px auto;padding:0 16px}}</style></head><body>
+  <div class="cab"><b>${esc(e.nome)}</b>${e.cnpj?' · CNPJ '+esc(e.cnpj):''}${e.endereco?'<br>'+esc(e.endereco):''}</div>
+  ${t.split(/\n{2,}/).map(par=>`<p>${esc(par)}</p>`).join('')}
+  <p style="margin-top:24px">${new Date().toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'})}.</p>
+  <div class="ass"><div>${esc(e.responsavel||'Representante legal')}${e.cargo?'<br>'+esc(e.cargo):''}<br>${esc(e.nome)}</div></div>
+  <script>addEventListener('load',()=>setTimeout(()=>print(),300))<\/script></body></html>`);w.document.close();
+}
+
+/* ---------- agenda ---------- */
+const gcal=(titulo,ini,desc,horario)=>{const d=String(ini).replace(/[-:]/g,'').slice(0,15);const dia=d.slice(0,8);let datas;
+  if(horario){const fim=new Date(parseD(ini).getTime()+36e5);datas=`${d}/${isoLocal(fim).replace(/[-:]/g,'').slice(0,15)}`}else{const f=new Date(parseD(ini));f.setDate(f.getDate()+1);datas=`${dia}/${isoLocal(f).slice(0,10).replace(/-/g,'')}`}
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(titulo)+'&dates='+datas+'&ctz=America/Sao_Paulo&details='+encodeURIComponent(desc||'')};
+function eventos(){
+  const ev=[];
+  L.filter(l=>ACTIVE.includes(l.status)).forEach(l=>PRZ.forEach(([k,n])=>{if(l[k])ev.push({data:l[k],titulo:`${n}: ${l.edital||''} ${l.orgao||''}`.trim(),desc:l.objeto,horario:!String(l[k]).endsWith('00:00:00'),edit:l.id})}));
+  C.filter(c=>c.validade).forEach(c=>ev.push({data:c.validade,titulo:'Certidão vence: '+c.nome,desc:'',horario:false}));
+  CON.flatMap(alertasContrato).forEach(a=>ev.push({data:a.data,titulo:`${a.tipo} · contrato ${a.c.numero||''}`,desc:a.c.orgao,horario:false,con:a.c.id}));
+  return ev.filter(e=>(days(e.data)??-1)>=-1).sort((a,b)=>parseD(a.data)-parseD(b.data));
+}
+function vAgenda(){
+  const url=`${CONFIG.SUPABASE_URL}/functions/v1/agenda?t=${EMP.agenda_token||''}`,ev=eventos().slice(0,60);
+  return `<div class="view"><h2>Agenda</h2>
+  <div style="background:var(--pan);padding:16px;border-radius:8px;margin-bottom:18px"><b>Ligar ao Google Agenda</b>
+  <p class="note" style="margin:6px 0 10px">Copie o endereço abaixo. No Google Agenda, vá em "Outras agendas" &gt; "+" &gt; "Do URL", cole e confirme. Sessões, prazos de impugnação e recurso, certidões e contratos aparecem sozinhos e se atualizam (o Google costuma levar algumas horas para atualizar). Não compartilhe este endereço fora da empresa.</p>
+  <div class="tools"><input id="icsUrl" readonly value="${esc(url)}" style="max-width:none;flex:1 1 300px"><button type="button" id="copIcs">Copiar endereço</button></div></div>
+  ${ev.length?`<ul class="due">${ev.map(e=>{const d=parseD(e.data),n=days(e.data);return `<li style="cursor:default"><div class="dt">${d.getDate()}<small>${d.toLocaleDateString('pt-BR',{month:'short'}).replace('.','')}${e.horario?' · '+String(e.data).slice(11,16):''}</small></div><div><div class="t">${esc(e.titulo)}</div><div class="s">${esc(String(e.desc||'').slice(0,100))} · <a href="${esc(gcal(e.titulo,e.data,e.desc,e.horario))}" target="_blank" rel="noopener">adicionar ao Google Agenda</a></div></div><span class="pill ${urg(n)}">${rel(n)}</span></li>`}).join('')}</ul>`:'<p class="empty">Nenhum compromisso pela frente.</p>'}</div>`;
+}
+
 function render(){
   if(!EMP)return;
   kpis();
-  const v=['painel','licitacoes','certidoes','oportunidades','cotacao','precos','fornecedores','contratos','contrato'].includes(location.hash.slice(1))?location.hash.slice(1):'painel';
+  const v=['painel','licitacoes','certidoes','oportunidades','cotacao','precos','fornecedores','contratos','contrato','concorrentes','placar','agenda'].includes(location.hash.slice(1))?location.hash.slice(1):'painel';
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===(v==='contrato'?'contratos':v)));
   const foc=document.activeElement?.id,pos=foc==='q'?$('#q').selectionStart:null;
-  $('#main').innerHTML=v==='painel'?vPainel():v==='licitacoes'?vLic():v==='oportunidades'?vOp():v==='cotacao'?vCot():v==='precos'?vPrecos():v==='fornecedores'?vForn():v==='contratos'?vCons():v==='contrato'?vCon():vCert();
+  $('#main').innerHTML=v==='painel'?vPainel():v==='licitacoes'?vLic():v==='oportunidades'?vOp():v==='cotacao'?vCot():v==='precos'?vPrecos():v==='fornecedores'?vForn():v==='contratos'?vCons():v==='contrato'?vCon():v==='concorrentes'?vConc():v==='placar'?vPlacar():v==='agenda'?vAgenda():vCert();
   if(v==='cotacao'){const l=L.find(x=>x.id===curLic);if(l&&itensDe(l.id).some(i=>!REF[i.id]))buscarRefs(l)}
   if($('#fs'))$('#fs').value=fs;
   if(foc==='q'){$('#q').focus();$('#q').setSelectionRange(pos,pos)}
@@ -627,9 +729,9 @@ function openLic(l){
   ${sel('status','Status',ST,e.status)}${fld('responsavel','Responsável',e.responsavel)}
   ${fld('valor_estimado','Valor estimado (R$)',e.valor_estimado,'number')}${fld('valor_proposto','Valor proposto (R$)',e.valor_proposto,'number')}
   <fieldset><legend>Prazos</legend>${PRZ.map(p=>fld(p[0],p[1],e[p[0]],'datetime-local')).join('')}</fieldset>
-  ${fld('vencedor','Vencedor (resultado)',e.vencedor)}${fld('valor_vencedor','Valor vencedor (R$)',e.valor_vencedor,'number')}
+  ${sel('motivo_resultado','Motivo do resultado (se perdeu ou desistiu)',MOTIVOS.map(m=>[m,m||'—']),e.motivo_resultado||'')}${fld('vencedor','Vencedor (resultado)',e.vencedor)}${fld('valor_vencedor','Valor vencedor (R$)',e.valor_vencedor,'number')}
   <label class="w"><span>Observações</span><textarea name="obs">${esc(e.obs||'')}</textarea></label></div>
-  ${l?`<div class="tools" style="margin-top:14px"><button type="button" id="abrirCot">Abrir cotação desta licitação</button>${l.status==='ganha'?(CON.some(c=>c.licitacao_id===l.id)?`<button type="button" id="verCon">Ver contrato</button>`:`<button type="button" class="pri" id="criarCon">Criar contrato</button>`):''}</div><section id="ck">${vChecklist(l)}</section>`:'<p class="note">Salve a licitação para montar o checklist de documentos.</p>'}${acts(l)}`;
+  ${l?`<div class="tools" style="margin-top:14px"><button type="button" id="abrirCot">Abrir cotação desta licitação</button><button type="button" id="pecas">Impugnação, esclarecimento e recurso</button>${l.status==='ganha'?(CON.some(c=>c.licitacao_id===l.id)?`<button type="button" id="verCon">Ver contrato</button>`:`<button type="button" class="pri" id="criarCon">Criar contrato</button>`):''}</div><section id="ck">${vChecklist(l)}</section>`:'<p class="note">Salve a licitação para montar o checklist de documentos.</p>'}${acts(l)}`;
   $('#dlg').showModal();
 }
 function vChecklist(l){
@@ -673,6 +775,10 @@ $('#frm').addEventListener('change',async ev=>{
 });
 $('#frm').addEventListener('click',async ev=>{
   if(ev.target.id==='bcan')$('#dlg').close();
+  if(ev.target.id==='pecas'){const l=L.find(x=>x.id===editing.id);return openPeca(l)}
+  if(ev.target.dataset.peca){return openPeca(L.find(x=>x.id===editing.id),ev.target.dataset.peca)}
+  if(ev.target.id==='copPeca'){const b=ev.target;navigator.clipboard?.writeText($('#pecaTxt').value).then(()=>{b.textContent='Copiado!';setTimeout(()=>b.textContent='Copiar texto',1500)},()=>status('Não foi possível copiar.'));return}
+  if(ev.target.id==='pdfPeca')return pdfPeca();
   if(ev.target.id==='criarCon'){const l=L.find(x=>x.id===editing.id);$('#dlg').close();novoContrato(l);return}
   if(ev.target.id==='verCon'){curCon=CON.find(c=>c.licitacao_id===editing.id).id;$('#dlg').close();location.hash='contrato';render();return}
   if(ev.target.id==='abrirCot'){curLic=editing.id;$('#dlg').close();location.hash='cotacao';render();return}
@@ -710,6 +816,7 @@ $('#main').addEventListener('click',async ev=>{
   if(t.dataset.rmc){if(!t.classList.contains('arm')){t.classList.add('arm','del');t.textContent='Confirmar';return}const {error}=await sb.from('cotacoes').delete().eq('id',t.dataset.rmc);if(error)return err(error,'remover');return carregar()}
   if(t.id==='usarProp'){const l=L.find(x=>x.id===curLic);await save('licitacoes',{id:l.id,valor_proposto:Math.round(+t.dataset.v*100)/100}).catch(()=>{});status('Valor proposto atualizado na licitação.');return}
   if(t.id==='pdfProp')return gerarPDF();
+  if(t.id==='copIcs'){navigator.clipboard?.writeText($('#icsUrl').value).then(()=>{t.textContent='Copiado!';setTimeout(()=>t.textContent='Copiar endereço',1500)},()=>{$('#icsUrl').select();status('Selecione e copie o endereço.')});return}
   if(t.id==='novoCon')return novoContrato();
   if(t.id==='edCon')return openGen('contratos',{...CON.find(c=>c.id===curCon)},'Editar contrato',CAMPOS_CON);
   const ordCampos=()=>[['tipo','Tipo','sel',OTIPOS],['numero','Número'],['data','Data','date'],['valor','Valor (R$)','number'],['prazo_entrega','Prazo de entrega','date'],['status','Situação','sel',OST],['obs','Observações','area']];
@@ -747,6 +854,7 @@ $('#main').addEventListener('click',async ev=>{
   const c=t.closest('[data-cert]');if(c){const x=C.find(y=>y.id===c.dataset.cert);if(x)openCert(x)}
 });
 $('#main').addEventListener('submit',async ev=>{
+  if(ev.target.id==='cq'){ev.preventDefault();const fd=new FormData(ev.target);CQ.texto=String(fd.get('texto')).trim();CQ.uf=fd.get('uf');CQ.meses=+fd.get('meses');return buscarConc()}
   if(ev.target.id==='pq'){ev.preventDefault();const fd=new FormData(ev.target);PQ.texto=String(fd.get('texto')).trim();PQ.uf=fd.get('uf');return buscarPrecos()}
   if(ev.target.id!=='ff')return;ev.preventDefault();
   const fd=new FormData(ev.target),antes=F.ufs.join();

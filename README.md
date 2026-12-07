@@ -16,6 +16,10 @@ supabase/
   functions/coletar-resultados/index.ts      preços vencedores por item (PNCP)
   functions/importar-itens/index.ts          itens do edital (PNCP)
   functions/ler-orcamento/index.ts           lê orçamento em PDF com a API do Claude
+  migrations/20261207000500_proposta.sql     margem por item, dados da empresa e da proposta
+  migrations/20261207000600_contratos.sql    contratos, aditivos, empenhos/ordens e faturas
+  migrations/20261207000700_concorrentes_placar_agenda.sql
+  functions/agenda/index.ts                  calendário iCal da empresa (Google Agenda)
   functions/_shared/catalogo.ts              catálogo de documentos de habilitação
   functions/_shared/pncp.ts                  utilitários do PNCP
 web/
@@ -32,6 +36,10 @@ web/
 - **Preço campeão (aba Preços PNCP):** guarda o preço unitário que venceu cada item das licitações homologadas, com o vencedor. A busca por descrição mostra a mediana, o menor preço e o desconto típico sobre o estimado, por estado e nos últimos 12 meses. A coleta diária pega os últimos 3 dias; o botão "Carregar histórico de 12 meses" faz a carga inicial de um estado, e a fila segue sendo processada a cada 10 minutos.
 - **Cotação:** cadastro de fornecedores; itens do edital importados do PNCP (ou digitados); pedido de preço pronto para copiar no e-mail ou WhatsApp; orçamento carregado em **Excel/CSV** (lido no navegador) ou **PDF** (lido pela função `ler-orcamento`), sempre com uma tela de conferência antes de salvar. A grade destaca o **campeão** de cada item (menor preço entre os fornecedores) e mostra ao lado o preço campeão do PNCP. A proposta usa o campeão de cada item mais a margem (geral da licitação ou própria de cada item), avisa itens acima do estimado do edital, grava o total na licitação e sai pronta para envio em **PDF** (com cabeçalho da empresa, valor por extenso, validade, prazo e assinatura) ou **Excel**.
 - **Contratos:** criados a partir da licitação ganha (ou à mão). Cada contrato tem vigência, valor com aditivos, garantia, data-base de reajuste, empenhos e ordens de fornecimento, notas fiscais e recebimentos. Mostra empenhado, faturado, recebido, a receber e saldo a executar, e alerta fim de vigência (90 dias), garantia vencendo, aniversário de reajuste, entregas próximas e NF em atraso, também no painel.
+- **Concorrentes:** quem mais vence itens parecidos no estado (vitórias, órgãos, valor ganho, participação e desconto mediano), a partir do histórico de resultados do PNCP.
+- **Impugnação, esclarecimento, recurso e contrarrazões:** modelos preenchidos com os dados da licitação e da empresa (e com as exigências pendentes do checklist), prazo calculado em dias úteis pela Lei 14.133 (arts. 164 e 165), edição livre e PDF pronto para protocolar. São modelos: revisar antes de usar.
+- **Placar:** disputadas, ganhas, perdidas, taxa de sucesso, valor ganho, quanto nosso preço ficou acima do vencedor, resultados por mês e por órgão e os motivos das perdas.
+- **Agenda:** endereço secreto de calendário por empresa para assinar no Google Agenda (sessões, prazos de impugnação e recurso, certidões, contratos, entregas e NFs), além do botão "adicionar ao Google Agenda" em cada compromisso.
 - Fonte: API pública de consulta do PNCP (`/api/consulta/v1/contratacoes/proposta`), modalidades concorrência, pregão (eletrônico e presencial) e dispensa.
 
 ## Implantação
@@ -40,6 +48,7 @@ web/
 2. Rodar as migrations (`supabase db push`, ou colar os SQL no SQL Editor, na ordem).
 3. Guardar no Vault a URL do projeto e a service role key (ver comentário no início de `20261207000100_agendamento.sql`).
 4. Publicar as funções: `supabase functions deploy` (coletar-pncp, analisar-edital, coletar-resultados, importar-itens, ler-orcamento).
+   A função `agenda` precisa ser publicada sem verificação de login: `supabase functions deploy agenda --no-verify-jwt`.
    Para ler orçamentos em PDF: `supabase secrets set ANTHROPIC_API_KEY=...` (opcional; sem ela, use Excel ou digite os preços).
 5. Em Authentication > URL Configuration, colocar a URL onde o app vai ficar.
 6. Preencher `web/config.js` e publicar a pasta `web/` em qualquer hospedagem estática (Vercel, Netlify, Cloudflare Pages ou GitHub Pages).
