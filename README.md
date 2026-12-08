@@ -53,8 +53,17 @@ web/
 5. Em Authentication > URL Configuration, colocar a URL onde o app vai ficar.
 6. Preencher `web/config.js` e publicar a pasta `web/` em qualquer hospedagem estática (Vercel, Netlify, Cloudflare Pages ou GitHub Pages).
 
-## Próximos passos do MVP
+## Escopo por etapas
 
-- Alerta por e-mail ou WhatsApp quando entrar edital novo no filtro.
-- Convidar outros usuários para a mesma empresa.
-- Planos e cobrança recorrente.
+**Etapa 1 (definida em 08/12/2026 como a primeira entrega para a Concreto Forte):** tudo o que está descrito em "Como funciona": oportunidades do PNCP por estado, licitações com prazos e status, certidões, checklist de habilitação, preço campeão, cotação com fornecedores e upload de orçamentos, proposta em PDF/Excel, contratos, concorrentes, peças (impugnação/recurso), placar e agenda.
+
+### Pendências para concluir a Etapa 1
+- Criar o projeto no Supabase, rodar as migrations e publicar as funções.
+- Configurar o Vault (URL do projeto e service role key) para os agendamentos.
+- Publicar o app (pasta `web/`) numa hospedagem estática e preencher `config.js`.
+- Opcional: segredo `ANTHROPIC_API_KEY` para ler orçamentos em PDF.
+- Testar com dados reais: leitura de editais do PNCP, histórico de preços, leitura de orçamentos em PDF e a agenda no Google Agenda.
+- Cadastrar a Concreto Forte (empresa, usuários, estados, certidões e fornecedores).
+- Decidir se o repositório fica privado.
+
+**Próximas etapas (a definir com o cliente):** alertas por e-mail ou WhatsApp, resumo do edital com IA, convite de outros usuários para a mesma empresa, planos e cobrança recorrente.
