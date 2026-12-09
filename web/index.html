@@ -106,7 +106,7 @@ const CATALOGO=[['cnd_federal','CND Federal (Receita/PGFN)',1],['fgts','CRF – 
 const catItem=k=>{const c=CATALOGO.find(x=>x[0]===k)||[k,k,0];return{chave:c[0],nome:c[1],certidao:c[2]?(c[3]||c[1]):null}};
 const UFS=['AC','AL','AM','AP','BA','CE','DF','ES','GO','MA','MG','MS','MT','PA','PB','PE','PI','PR','RJ','RN','RO','RR','RS','SC','SE','SP','TO'];
 const NUM=['valor_estimado','valor_proposto','valor_vencedor','quantidade','valor_unit_estimado','valor_inicial','garantia_valor','valor','valor_pago'];
-let L=[],C=[],O=[],X=[],FORN=[],IT=[],CT=[],PR=[],CON=[],CAD=[],COR=[],CFA=[],DESC=new Set(),F={palavras:'',ufs:[],valor_min:0},COL={},EMP=null,user=null;
+let L=[],C=[],O=[],X=[],FORN=[],IT=[],CT=[],PR=[],CON=[],CAD=[],COR=[],CFA=[],AN=[],DESC=new Set(),F={palavras:'',ufs:[],valor_min:0},COL={},EMP=null,user=null;
 const sb=window.supabase&&window.CONFIG?supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_ANON_KEY):null;
 
 const parseD=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0)):null};
@@ -122,7 +122,7 @@ const err=(e,what)=>{status(`Não foi possível ${what}: ${e.message||e}`);conso
 
 /* ---------- dados ---------- */
 async function carregar(){
-  const [l,c,f,x,fo,it,ct,pr,co,cad,cor,cfa]=await Promise.all([
+  const [l,c,f,x,fo,it,ct,pr,co,cad,cor,cfa,an]=await Promise.all([
     sb.from('licitacoes').select('*').eq('empresa_id',EMP.id),
     sb.from('certidoes').select('*').eq('empresa_id',EMP.id),
     sb.from('filtros').select('*').eq('empresa_id',EMP.id).maybeSingle(),
@@ -134,9 +134,10 @@ async function carregar(){
     sb.from('contratos').select('*').eq('empresa_id',EMP.id),
     sb.from('contrato_aditivos').select('*').eq('empresa_id',EMP.id),
     sb.from('contrato_ordens').select('*').eq('empresa_id',EMP.id),
-    sb.from('contrato_faturas').select('*').eq('empresa_id',EMP.id)]);
+    sb.from('contrato_faturas').select('*').eq('empresa_id',EMP.id),
+    sb.from('analises_concorrente').select('*').eq('empresa_id',EMP.id)]);
   if(l.error)return err(l.error,'carregar as licitações');
-  L=l.data;C=c.data||[];X=x.data||[];FORN=fo.data||[];IT=it.data||[];CT=ct.data||[];PR=pr.data||[];CON=co.data||[];CAD=cad.data||[];COR=cor.data||[];CFA=cfa.data||[];if(f.data)F=f.data;
+  L=l.data;C=c.data||[];X=x.data||[];FORN=fo.data||[];IT=it.data||[];CT=ct.data||[];PR=pr.data||[];CON=co.data||[];CAD=cad.data||[];COR=cor.data||[];CFA=cfa.data||[];AN=an.data||[];if(f.data)F=f.data;
   await carregarOps();render();
 }
 async function carregarOps(){
@@ -228,10 +229,11 @@ function vCert(){
   ${rows.length?`<table class="stack"><thead><tr><th>Documento</th><th>Emissor</th><th>Emissão</th><th>Validade</th><th>Situação</th></tr></thead><tbody>
   ${rows.map(c=>{const s=certSit(c);return `<tr data-cert="${esc(c.id)}"><td><b>${esc(c.nome)}</b>${c.obs?`<div class="sub">${esc(c.obs)}</div>`:''}</td><td>${esc(c.emissor||'—')}</td><td>${fmtD(c.emissao)}</td><td>${fmtD(c.validade)}</td><td><span class="pill ${s[1]}">${esc(s[0])}</span></td></tr>`}).join('')}</tbody></table>`:`<p class="empty">Nenhuma certidão cadastrada. Cadastre as certidões de habilitação com a validade para receber o aviso de vencimento.</p>`}</div>`;
 }
-let soFiltro=true,verDesc=false;
+let soFiltro=true,verDesc=false,opTipo='',opTxt='';
+const bateTxt=(o,q)=>{const w=norm(q).split(/\s+/).filter(Boolean);if(!w.length)return true;const t=norm(o.objeto+' '+o.orgao+' '+o.municipio);return w.every(x=>t.includes(x))};
 function vOp(){
   const base=O.filter(o=>verDesc||!DESC.has(o.id));
-  const rows=base.filter(o=>!soFiltro||bate(o));
+  const rows=base.filter(o=>(!soFiltro||bate(o))&&bateTipo(o.objeto,opTipo)&&bateTxt(o,opTxt));
   const col=F.ufs.map(u=>COL[u]?`${u}: ${COL[u].atualizado_em?new Date(COL[u].atualizado_em).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'—'}${COL[u].erro?' (erro na última coleta)':''}`:`${u}: aguardando primeira coleta`).join(' · ');
   return `<div class="view"><h2>Estados e filtro</h2>
   <form id="ff" class="fg" style="margin-bottom:10px">
@@ -241,12 +243,13 @@ function vOp(){
   <div class="w" style="display:flex;gap:10px;flex-wrap:wrap"><button class="pri" type="submit">Salvar filtro</button><button type="button" id="atu">Atualizar agora do PNCP</button></div></form>
   <p class="note">Fonte: PNCP, editais com proposta aberta. Coleta automática às 6h e 18h. ${esc(col)}</p>
   ${F.ufs.length?`<div class="tools" style="margin-top:14px"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sof" style="width:22px;min-height:22px"${soFiltro?' checked':''}> Só o que bate com as palavras-chave</label>
+  ${selTipo('opTipo',opTipo)}<input id="opTxt" type="search" placeholder="Buscar na descrição (ex.: meio-fio, Boa Vista)" value="${esc(opTxt)}" style="max-width:none;flex:2 1 220px">
   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="vdes" style="width:22px;min-height:22px"${verDesc?' checked':''}> Mostrar descartadas</label>
   <span class="sub">${rows.length} de ${base.length} editais</span></div>
   ${rows.length?`<ul class="due">${rows.slice(0,300).map(o=>{const d=days(o.encerramento),e=parseD(o.encerramento),ac=L.find(l=>l.pncp_id===o.id);return `<li style="cursor:default"><div class="dt">${e?e.getDate()+'<small>'+e.toLocaleDateString('pt-BR',{month:'short'}).replace('.','')+'</small>':'—'}</div>
   <div><div class="t">${esc(o.objeto)}</div><div class="s">${esc(o.orgao)} · ${esc(o.municipio)}/${esc(o.uf)} · ${esc(o.modalidade)} · ${brl(o.valor)}${/^https:\/\//.test(o.link||'')?` · <a href="${esc(o.link)}" target="_blank" rel="noopener">ver no portal</a>`:''}</div>
   <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap">${ac?`<span class="pill ok">Acompanhando</span>`:`<button data-ac="${esc(o.id)}">Acompanhar</button><button data-ds="${esc(o.id)}">${DESC.has(o.id)?'Restaurar':'Descartar'}</button>`}</div></div>
-  <span class="pill ${urg(d)}">encerra ${rel(d)}</span></li>`}).join('')}</ul>${rows.length>300?'<p class="note">Mostrando os 300 que encerram primeiro. Refine as palavras-chave para ver menos.</p>':''}`:`<p class="empty">${O.length?'Nenhum edital aberto bate com as palavras-chave.':'Nenhum edital coletado ainda para esses estados. Clique em "Atualizar agora do PNCP".'}</p>`}`:`<p class="empty">Escolha pelo menos um estado e salve o filtro.</p>`}</div>`;
+  <span class="pill ${urg(d)}">encerra ${rel(d)}</span></li>`}).join('')}</ul>${rows.length>300?'<p class="note">Mostrando os 300 que encerram primeiro. Refine as palavras-chave para ver menos.</p>':''}`:`<p class="empty">${O.length?'Nenhum edital aberto bate com o filtro, o tipo de serviço ou a descrição.':'Nenhum edital coletado ainda para esses estados. Clique em "Atualizar agora do PNCP".'}</p>`}`:`<p class="empty">Escolha pelo menos um estado e salve o filtro.</p>`}</div>`;
 }
 
 /* ---------- preços vencedores (PNCP) ---------- */
@@ -254,10 +257,10 @@ const med=a=>{const s=a.filter(x=>x!=null&&!isNaN(x)).sort((x,y)=>x-y);if(!s.len
 const brl2=n=>n==null||isNaN(n)?'—':Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL',minimumFractionDigits:2,maximumFractionDigits:2});
 const pct=n=>n==null||isNaN(n)?'—':(n*100).toFixed(1).replace('.',',')+'%';
 const ufDe=l=>{const m=/\b([A-Z]{2})\s*$/.exec(String(l?.uf||'').toUpperCase());return m&&UFS.includes(m[1])?m[1]:null};
-let PQ={texto:'',uf:'',res:null,busy:false},HIST={};
+let PQ={texto:'',uf:'',tipo:'',res:null,busy:false},HIST={};
 async function buscarPrecos(){
   PQ.busy=true;render();
-  const {data,error}=await sb.rpc('preco_referencia',{texto:PQ.texto,uf_:PQ.uf||null,limite:150});
+  const {data,error}=await sb.rpc('preco_referencia',{texto:PQ.texto||null,uf_:PQ.uf||null,limite:150,termos:ilikes(PQ.tipo)});
   PQ.busy=false;if(error){err(error,'buscar preços');PQ.res=[]}else PQ.res=data;render();
 }
 async function carregarHist(){const {data}=await sb.from('coletas_resultados').select('*');HIST={};(data||[]).forEach(h=>HIST[h.uf]=h)}
@@ -272,7 +275,7 @@ function vPrecos(){
   }
   return `<div class="view"><h2>Preço campeão no PNCP</h2>
   <p class="note">Preços unitários que venceram licitações homologadas nos últimos 12 meses, para itens com descrição parecida. Confira sempre a unidade.</p>
-  <form id="pq" class="tools" style="margin-top:12px"><input name="texto" required placeholder="Ex.: concreto usinado fck 25 mpa" value="${esc(PQ.texto)}" style="max-width:none;flex:3 1 260px">
+  <form id="pq" class="tools" style="margin-top:12px">${selTipo('',PQ.tipo,'tipo')}<input name="texto" placeholder="Descrição do item, ex.: concreto usinado fck 25 mpa" value="${esc(PQ.texto)}" style="max-width:none;flex:3 1 260px">
   <select name="uf" aria-label="Estado"><option value="">Todos os estados</option>${ufs.map(u=>`<option${u===PQ.uf?' selected':''}>${u}</option>`).join('')}</select>
   <button class="pri" type="submit"${PQ.busy?' disabled':''}>${PQ.busy?'Buscando…':'Buscar'}</button></form>
   ${PQ.uf?`<p class="note">${h?.historico_ate?`Histórico de ${PQ.uf} coletado de ${fmtD(h.historico_desde)} até ${fmtD(h.historico_ate)}.`:`O histórico de 12 meses de ${PQ.uf} ainda não foi carregado.`} <button type="button" id="hist" data-uf="${PQ.uf}" style="min-height:36px">Carregar histórico de 12 meses de ${PQ.uf}</button></p>`:''}
@@ -601,18 +604,18 @@ function novoContrato(l){
 }
 
 /* ---------- concorrentes ---------- */
-let CQ={texto:'',uf:'',meses:12,res:null,busy:false};
-async function buscarConc(){CQ.busy=true;render();const {data,error}=await sb.rpc('concorrentes',{uf_:CQ.uf||null,texto:CQ.texto||null,meses:+CQ.meses||12});CQ.busy=false;if(error){err(error,'analisar concorrentes');CQ.res=[]}else CQ.res=data;render()}
+let CQ={texto:'',uf:'',tipo:'',meses:12,res:null,busy:false};
+async function buscarConc(){CQ.busy=true;render();const {data,error}=await sb.rpc('concorrentes',{uf_:CQ.uf||null,texto:CQ.texto||null,meses:+CQ.meses||12,termos:ilikes(CQ.tipo)});CQ.busy=false;if(error){err(error,'analisar concorrentes');CQ.res=[]}else CQ.res=data;render()}
 function vConc(){
   const r=CQ.res,ufs=F.ufs.length?F.ufs:UFS,tot=r?r.reduce((s,x)=>s+(+x.valor_total||0),0):0;
   return `<div class="view"><h2>Quem vence na sua região</h2>
-  <p class="note">Fornecedores que mais venceram itens homologados no PNCP. Use palavras do seu ramo para ver só os concorrentes diretos. Depende do histórico de preços carregado na aba Preços PNCP.</p>
-  <form id="cq" class="tools" style="margin-top:12px"><input name="texto" placeholder="Ex.: concreto, pavimentação, meio-fio" value="${esc(CQ.texto)}" style="max-width:none;flex:3 1 240px">
+  <p class="note">Fornecedores que mais venceram itens homologados no PNCP. Escolha o tipo de serviço ou use palavras do seu ramo para ver só os concorrentes diretos. Clique num concorrente para abrir o dossiê. Depende do histórico de preços carregado na aba Preços PNCP.</p>
+  <form id="cq" class="tools" style="margin-top:12px">${selTipo('',CQ.tipo,'tipo')}<input name="texto" placeholder="Descrição, ex.: meio-fio, bloquete" value="${esc(CQ.texto)}" style="max-width:none;flex:3 1 240px">
   <select name="uf" aria-label="Estado"><option value="">Todos os estados</option>${ufs.map(u=>`<option${u===CQ.uf?' selected':''}>${u}</option>`).join('')}</select>
   <select name="meses" aria-label="Período">${[[6,'6 meses'],[12,'12 meses'],[24,'24 meses']].map(([v,t])=>`<option value="${v}"${+CQ.meses===v?' selected':''}>${t}</option>`).join('')}</select>
   <button class="pri" type="submit"${CQ.busy?' disabled':''}>${CQ.busy?'Analisando…':'Analisar'}</button></form>
   ${r?(r.length?`<div class="scroll"><table class="stack"><thead><tr><th>Concorrente</th><th class="num">Itens vencidos</th><th class="num">Licitações</th><th class="num">Órgãos</th><th class="num">Valor ganho</th><th class="num">Participação</th><th class="num">Desconto mediano</th><th>Última vitória</th><th>Principais órgãos</th></tr></thead><tbody>
-  ${r.map(x=>`<tr style="cursor:default"><td><b>${esc(x.fornecedor)}</b><div class="sub">${esc(x.fornecedor_cnpj||'')}</div></td><td class="num">${esc(x.vitorias)}</td><td class="num">${esc(x.compras)}</td><td class="num">${esc(x.orgaos)}</td><td class="num">${brl(x.valor_total)}</td><td class="num">${tot?pct(x.valor_total/tot):'—'}</td><td class="num">${pct(x.desconto_mediano)}</td><td>${fmtD(x.ultima)}</td><td class="sub">${(x.principais_orgaos||[]).map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Nenhum vencedor encontrado com esses filtros. Carregue o histórico do estado na aba Preços PNCP ou use palavras mais gerais.</p>'):''}</div>`;
+  ${r.map(x=>`<tr ${x.fornecedor_cnpj?`data-dos="${esc(x.fornecedor_cnpj)}" data-nome="${esc(x.fornecedor)}" title="Abrir dossiê do concorrente"`:'style="cursor:default"'}><td><b>${esc(x.fornecedor)}</b><div class="sub">${esc(x.fornecedor_cnpj||'')}${x.fornecedor_cnpj?' · ver dossiê':''}</div></td><td class="num">${esc(x.vitorias)}</td><td class="num">${esc(x.compras)}</td><td class="num">${esc(x.orgaos)}</td><td class="num">${brl(x.valor_total)}</td><td class="num">${tot?pct(x.valor_total/tot):'—'}</td><td class="num">${pct(x.desconto_mediano)}</td><td>${fmtD(x.ultima)}</td><td class="sub">${(x.principais_orgaos||[]).map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Nenhum vencedor encontrado com esses filtros. Carregue o histórico do estado na aba Preços PNCP ou use palavras mais gerais.</p>'):''}</div>`;
 }
 
 /* ---------- placar ---------- */
@@ -702,16 +705,112 @@ function vAgenda(){
   ${ev.length?`<ul class="due">${ev.map(e=>{const d=parseD(e.data),n=days(e.data);return `<li style="cursor:default"><div class="dt">${d.getDate()}<small>${d.toLocaleDateString('pt-BR',{month:'short'}).replace('.','')}${e.horario?' · '+String(e.data).slice(11,16):''}</small></div><div><div class="t">${esc(e.titulo)}</div><div class="s">${esc(String(e.desc||'').slice(0,100))} · <a href="${esc(gcal(e.titulo,e.data,e.desc,e.horario))}" target="_blank" rel="noopener">adicionar ao Google Agenda</a></div></div><span class="pill ${urg(n)}">${rel(n)}</span></li>`}).join('')}</ul>`:'<p class="empty">Nenhum compromisso pela frente.</p>'}</div>`;
 }
 
+/* ---------- tipos de serviço ---------- */
+// Cada tipo vira uma lista de termos buscados na descrição/objeto (sem acento, por trecho).
+const TIPOS=[
+  ['concreto','Concreto usinado e cimento',['concreto','cimento','argamassa','graute']],
+  ['pavimentacao','Pavimentação e asfalto',['paviment','asfalt','cbuq','tapa-buraco','tapa buraco','recapeamento','meio-fio','meio fio','sarjeta','bloquete','paralelepiped','intertravad']],
+  ['obras','Obras e edificações',['construcao','construção','obra','reforma','edificacao','edificação','ampliacao','ampliação']],
+  ['drenagem','Drenagem e saneamento',['drenagem','bueiro','galeria','esgoto','saneamento','abastecimento de agua','abastecimento de água','tubo de concreto','manilha']],
+  ['premoldados','Pré-moldados e artefatos de concreto',['pre-moldad','pré-moldad','premoldad','artefato','bloco de concreto','poste de concreto','laje']],
+  ['terraplenagem','Terraplenagem e estradas',['terraplen','estrada','vicina','cascalh','encascalh','patrolamento','aterro']],
+  ['materiais','Materiais de construção',['material de construcao','materiais de construcao','material de construção','materiais de construção','areia','brita','seixo','tijolo','ferragem','vergalh']],
+  ['maquinas','Locação de máquinas e caminhões',['locacao de maquina','locação de máquina','locacao de caminh','locação de caminh','retroescavadeira','motoniveladora','escavadeira','betoneira','caminhao basculante','caminhão basculante']],
+  ['manutencao','Manutenção predial',['manutencao predial','manutenção predial','manutencao preventiva e corretiva','manutenção preventiva e corretiva']],
+];
+const tipoTermos=k=>(TIPOS.find(t=>t[0]===k)||[,,[]])[2];
+const bateTipo=(texto,k)=>{if(!k)return true;const t=norm(texto);return tipoTermos(k).some(w=>t.includes(norm(w)))};
+const ilikes=k=>k?[...new Set(tipoTermos(k).map(w=>'%'+w+'%'))]:null;
+const selTipo=(id,val,nome)=>`<select ${id?`id="${id}"`:''} ${nome?`name="${nome}"`:''} aria-label="Tipo de serviço"><option value="">Todos os tipos de serviço</option>${TIPOS.map(t=>`<option value="${t[0]}"${t[0]===val?' selected':''}>${esc(t[1])}</option>`).join('')}</select>`;
+
+/* ---------- dossiê do concorrente ---------- */
+let DOS={cnpj:null,nome:'',dados:null,busy:false,erro:null};
+async function abrirDossie(cnpj,nome){
+  DOS={cnpj,nome,dados:null,busy:true,erro:null};location.hash='concorrente';render();
+  const {data,error}=await sb.functions.invoke('dossie-concorrente',{body:{cnpj}});
+  DOS.busy=false;if(error){let m=error.message;try{m=(await error.context.json()).erro||m}catch(e){}DOS.erro=m}else DOS.dados=data;render();
+}
+function vDossie(){
+  if(!DOS.cnpj)return vConc();
+  const d=DOS.dados,c=d?.cadastro,cmp=d?.compras||[];
+  const tot=cmp.reduce((s,x)=>s+(+x.valor||0),0);
+  const box=(v,t)=>`<div class="kpi" style="background:var(--pan);color:var(--ink)"><b>${esc(v)}</b><span style="color:var(--mut)">${esc(t)}</span></div>`;
+  const idade=c?.abertura?Math.floor((today()-parseD(c.abertura))/(365.25*864e5)):null;
+  return `<div class="view"><p><a href="#concorrentes">← Concorrentes</a></p><h2>${esc(c?.razao_social||DOS.nome)}</h2><p class="sub" style="margin-top:-6px">CNPJ ${esc(DOS.cnpj)}${c?.nome_fantasia?' · '+esc(c.nome_fantasia):''}</p>
+  ${DOS.busy?'<p class="sub">Buscando cadastro e licitações no PNCP…</p>':DOS.erro?`<p class="note err">${esc(DOS.erro)}</p>`:`
+  <div class="kpis" style="background:var(--line);border-color:var(--line)">${box(c?.situacao||'—','situação cadastral')}${box(c?.capital_social!=null?brl(c.capital_social):'—','capital social')}${box(c?.porte||'—','porte')}${box(idade!=null?idade+' anos':'—','tempo de empresa')}${box(cmp.length,'licitações vencidas na base')}${box(brl(tot),'valor ganho na base')}</div>
+  ${c?`<p class="note">Sede: ${esc(c.municipio||'')}/${esc(c.uf||'')} · ${esc(c.natureza||'')}${c.opcao_simples?' · Simples Nacional':''}${c.mei?' · MEI':''}</p>
+  <p class="note"><b>Atividade principal:</b> ${esc(c.cnae||'—')}${c.cnaes_secundarios?.length?`<br><b>Secundárias:</b> ${c.cnaes_secundarios.slice(0,8).map(esc).join('; ')}${c.cnaes_secundarios.length>8?'…':''}`:''}</p>
+  ${c.socios?.length?`<p class="note"><b>Sócios:</b> ${c.socios.map(s=>esc(s.nome)+(s.qualificacao?' ('+esc(s.qualificacao)+')':'')).join('; ')}</p>`:''}
+  <p class="note">Dados públicos da Receita Federal. Use para checar se o capital social e as atividades do concorrente atendem ao que o edital exige.</p>`:'<p class="note">Cadastro do CNPJ indisponível no momento.</p>'}
+  <h2 style="margin-top:22px">Licitações que venceu</h2>
+  ${cmp.length?`<ul class="due">${cmp.slice(0,40).map(x=>`<li style="cursor:default;grid-template-columns:76px minmax(0,1fr) auto"><div class="dt">${x.data?parseD(x.data).getDate()+'<small>'+parseD(x.data).toLocaleDateString('pt-BR',{month:'short',year:'2-digit'}).replace('.','')+'</small>':'—'}</div><div><div class="t">${esc(String(x.objeto||'').slice(0,140))}</div><div class="s">${esc(x.orgao||'')} · ${esc(x.municipio||'')}/${esc(x.uf||'')} · ${x.itens} item(ns)${x.link?` · <a href="${esc(x.link)}" target="_blank" rel="noopener">ver no PNCP</a>`:''}</div>
+  ${x.arquivos?.length?`<div class="s" style="margin-top:4px">Documentos publicados: ${x.arquivos.filter(a=>/^https:\/\//.test(a.url||'')).map(a=>`<a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.tipo||a.titulo)}</a>`).join(' · ')}</div>`:''}</div><span class="sub">${brl(x.valor)}</span></li>`).join('')}</ul>`:'<p class="empty">Nenhuma vitória deste CNPJ na base carregada.</p>'}
+  <p class="note">Os documentos de habilitação que o concorrente entregou ficam no sistema de origem da licitação (Compras.gov, BLL, Licitações-e…), normalmente liberados após a fase de habilitação. Baixe-os lá e use "Qualificação técnica dos concorrentes" dentro da licitação.</p>`}</div>`;
+}
+
+/* ---------- análise da qualificação técnica do concorrente ---------- */
+const SIT={ok:['Atende','ok'],falha:['Falha','late'],ausente:['Não apresentado','late'],duvida:['Conferir','warm']};
+const pillSit=v=>{const s=SIT[v]||[v||'—',''];return `<span class="pill ${s[1]}">${esc(s[0])}</span>`};
+function openAnalise(l){
+  kind='analise';editing={id:l.id};const ans=AN.filter(a=>a.licitacao_id===l.id).sort((a,b)=>b.criado_em.localeCompare(a.criado_em));
+  $('#frm').innerHTML=`<h2>Qualificação técnica dos concorrentes</h2>
+  <p class="note">Envie os PDFs que o concorrente apresentou (baixados do portal da licitação: certidão do CREA/CAU, CATs, atestados, comprovação de vínculo, declarações). O sistema confere toda a qualificação técnica contra o edital: registro no conselho, responsável técnico, CATs, atestados e quantidades mínimas das parcelas de maior relevância, vínculo, visita técnica, equipe e equipamentos, e aponta indícios a conferir. Faça uma análise por concorrente. Revise sempre antes de usar num recurso.</p>
+  <div class="fg"><label><span>Concorrente</span><input id="anNome" value="${esc(l.vencedor||'')}"></label>
+  <label><span>CNPJ (opcional, cruza com o cadastro na Receita)</span><input id="anCnpj" inputmode="numeric" placeholder="00.000.000/0000-00"></label>
+  <label><span>Documentos do concorrente (PDF, até 10)</span><input id="anArq" type="file" accept=".pdf" multiple></label>
+  <label><span>Edital ou termo de referência (PDF, opcional)</span><input id="anEd" type="file" accept=".pdf"></label>
+  <label><span>O que analisar</span><select id="anEsc"><option value="tecnica">Toda a qualificação técnica</option><option value="completa">Qualificação técnica + jurídica, fiscal e econômica</option></select></label></div>
+  <p class="note">${l.pncp_id?'Sem edital enviado, o sistema baixa o edital publicado no PNCP e lê a seção de qualificação técnica.':'Esta licitação não veio do PNCP: envie o edital para conferir as quantidades mínimas exigidas.'}</p>
+  <div class="tools" style="margin-top:10px"><button type="button" class="pri" id="anRodar">Analisar qualificação técnica</button></div>
+  <div id="anRes">${ans.map(vAnalise).join('')||''}</div>
+  <div class="act"><span class="sp"></span><button type="button" id="bcan">Fechar</button></div>`;
+  if(!$('#dlg').open)$('#dlg').showModal();
+}
+function vAnalise(a){
+  const r=a.resultado||{},ach=r.achados||[],grupos=[...new Set(ach.map(x=>x.grupo||'Técnica'))];
+  const nF=ach.filter(x=>x.situacao==='falha'||x.situacao==='ausente').length+(r.parcelas||[]).filter(x=>x.situacao==='falha'||x.situacao==='ausente').length;
+  const th='style="text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)"',td='style="padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:top"';
+  return `<section style="border-top:1px solid var(--line);margin-top:18px;padding-top:12px"><h2 style="font-size:18px">${esc(a.concorrente||'Concorrente')} <span class="sub">· ${esc(new Date(a.criado_em).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}))} · ${a.escopo==='completa'?'análise completa':'qualificação técnica'} · ${nF?`<b style="color:var(--late,#b42318)">${nF} falha(s)</b>`:'sem falhas apontadas'}</span></h2>
+  <p>${esc(r.resumo||'')}</p>${r.edital?'':'<p class="note">Edital não lido: as quantidades mínimas não foram conferidas contra o edital.</p>'}
+  ${(r.parcelas||[]).length?`<p class="note"><b>Parcelas de maior relevância</b></p><div style="overflow:auto"><table style="border-collapse:collapse;width:100%;font-size:13px"><tr><th ${th}>Serviço</th><th ${th}>Exigido</th><th ${th}>Apresentado</th><th ${th}>Documentos</th><th ${th}></th></tr>${r.parcelas.map(p=>`<tr><td ${td}>${esc(p.parcela)}</td><td ${td}>${esc(p.exigido||'')}</td><td ${td}>${esc(p.apresentado||'')}</td><td ${td}>${esc(p.documentos||'')}</td><td ${td}>${pillSit(p.situacao)}</td></tr>`).join('')}</table></div>`:''}
+  ${(r.profissionais||[]).length?`<p class="note"><b>Responsáveis técnicos</b></p><ul>${r.profissionais.map(p=>`<li>${esc(p.nome)}${p.titulo?' · '+esc(p.titulo):''}${p.registro?' · '+esc(p.registro):''} · vínculo: ${esc(p.vinculo||'—')}${p.cats?' · CATs: '+esc(p.cats):''}</li>`).join('')}</ul>`:''}
+  ${grupos.map(g=>`<p class="note"><b>${esc(g)}</b></p><ul class="due">${ach.filter(x=>(x.grupo||'Técnica')===g).map(x=>`<li style="cursor:default;grid-template-columns:minmax(0,1fr) auto"><div><div class="t">${esc(x.exigencia)}</div><div class="s">${esc(x.detalhe||'')}${x.onde?' · '+esc(x.onde):''}</div></div>${pillSit(x.situacao)}</li>`).join('')}</ul>`).join('')}
+  ${(r.indicios||[]).length?`<p class="note"><b>Indícios a conferir:</b></p><ul>${r.indicios.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`:''}
+  ${(r.pontos_para_recurso||[]).length?`<p class="note"><b>Pontos para recurso:</b></p><ul>${r.pontos_para_recurso.map(p=>`<li>${esc(p)}</li>`).join('')}</ul><button type="button" data-anrec="${esc(a.id)}">Usar no recurso</button>`:''}</section>`;
+}
+async function rodarAnalise(){
+  const l=L.find(x=>x.id===editing.id),files=[...$('#anArq').files],ed=$('#anEd').files[0];
+  if(!files.length)return status('Escolha os PDFs do concorrente.');
+  const b=$('#anRodar');b.disabled=true;b.textContent='Enviando…';
+  const sobe=async f=>{const c=`${EMP.id}/${l.id}/concorrente/${Date.now()}-${f.name.replace(/[^\w.\-]+/g,'_')}`;const up=await sb.storage.from('orcamentos').upload(c,f);if(up.error)throw Object.assign(up.error,{arq:f.name});return c};
+  const caminhos=[];let edital=null;
+  try{for(const f of files.slice(0,10))caminhos.push(await sobe(f));if(ed)edital=await sobe(ed)}
+  catch(e){b.disabled=false;b.textContent='Analisar qualificação técnica';return err(e,'enviar '+e.arq)}
+  b.textContent='Analisando… pode levar até 2 minutos';
+  const {data,error}=await sb.functions.invoke('analisar-documentos',{body:{licitacao_id:l.id,concorrente:$('#anNome').value.trim(),cnpj:$('#anCnpj').value,escopo:$('#anEsc').value,caminhos,edital}});
+  b.disabled=false;b.textContent='Analisar qualificação técnica';
+  if(error){let m=error.message;try{m=(await error.context.json()).erro||m}catch(e){}return status('Análise: '+m)}
+  AN.push(data.analise);$('#anRes').innerHTML=AN.filter(a=>a.licitacao_id===l.id).sort((a,b)=>b.criado_em.localeCompare(a.criado_em)).map(vAnalise).join('');
+}
+function recursoComAnalise(a){
+  const l=L.find(x=>x.id===a.licitacao_id);openPeca(l,'recurso');
+  const r=a.resultado||{},ruim=x=>x.situacao==='falha'||x.situacao==='ausente';
+  const itens=[...(r.parcelas||[]).filter(ruim).map(p=>`Parcela de maior relevância "${p.parcela}": o edital exige ${p.exigido||'[quantidade]'} e a recorrida comprovou ${p.apresentado||'quantidade inferior'}${p.documentos?' ('+p.documentos+')':''}`),...(r.achados||[]).filter(ruim).map(x=>`${x.exigencia}: ${x.detalhe}${x.onde?' ('+x.onde+')':''}`)];
+  const razoes=`II. DAS RAZÕES\nDa análise dos documentos de qualificação técnica apresentados por ${a.concorrente||'[recorrida]'}, verificam-se as seguintes irregularidades:\n\n${itens.map((t,i)=>`${i+1}. ${t}.`).join('\n')}\n\n${(r.pontos_para_recurso||[]).map(p=>'- '+p).join('\n')}\n\nNos termos do edital e do art. 67 da Lei nº 14.133/2021${a.escopo==='completa'?' (e dos arts. 62 a 70, quanto às demais exigências de habilitação)':''}, a falta de comprovação da qualificação técnica exigida impõe a inabilitação da licitante.`;
+  const t=$('#pecaTxt');t.value=t.value.replace(/II\. DAS RAZÕES\n\[[^\]]*\]/,razoes).replace('[habilitou / inabilitou / classificou / desclassificou]','habilitou').replace('habilitou ___','habilitou '+(a.concorrente?'a empresa '+a.concorrente:'___'));
+}
+
 function render(){
   if(!EMP)return;
   kpis();
-  const v=['painel','licitacoes','certidoes','oportunidades','cotacao','precos','fornecedores','contratos','contrato','concorrentes','placar','agenda'].includes(location.hash.slice(1))?location.hash.slice(1):'painel';
-  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===(v==='contrato'?'contratos':v)));
-  const foc=document.activeElement?.id,pos=foc==='q'?$('#q').selectionStart:null;
-  $('#main').innerHTML=v==='painel'?vPainel():v==='licitacoes'?vLic():v==='oportunidades'?vOp():v==='cotacao'?vCot():v==='precos'?vPrecos():v==='fornecedores'?vForn():v==='contratos'?vCons():v==='contrato'?vCon():v==='concorrentes'?vConc():v==='placar'?vPlacar():v==='agenda'?vAgenda():vCert();
+  const v=['painel','licitacoes','certidoes','oportunidades','cotacao','precos','fornecedores','contratos','contrato','concorrentes','concorrente','placar','agenda'].includes(location.hash.slice(1))?location.hash.slice(1):'painel';
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===(v==='contrato'?'contratos':v==='concorrente'?'concorrentes':v)));
+  const foc=document.activeElement?.id,pos=['q','opTxt'].includes(foc)?$('#'+foc).selectionStart:null;
+  $('#main').innerHTML=v==='painel'?vPainel():v==='licitacoes'?vLic():v==='oportunidades'?vOp():v==='cotacao'?vCot():v==='precos'?vPrecos():v==='fornecedores'?vForn():v==='contratos'?vCons():v==='contrato'?vCon():v==='concorrentes'?vConc():v==='concorrente'?vDossie():v==='placar'?vPlacar():v==='agenda'?vAgenda():vCert();
   if(v==='cotacao'){const l=L.find(x=>x.id===curLic);if(l&&itensDe(l.id).some(i=>!REF[i.id]))buscarRefs(l)}
   if($('#fs'))$('#fs').value=fs;
-  if(foc==='q'){$('#q').focus();$('#q').setSelectionRange(pos,pos)}
+  if(['q','opTxt'].includes(foc)&&$('#'+foc)){$('#'+foc).focus();$('#'+foc).setSelectionRange(pos,pos)}
 }
 
 /* ---------- formulários ---------- */
@@ -731,7 +830,7 @@ function openLic(l){
   <fieldset><legend>Prazos</legend>${PRZ.map(p=>fld(p[0],p[1],e[p[0]],'datetime-local')).join('')}</fieldset>
   ${sel('motivo_resultado','Motivo do resultado (se perdeu ou desistiu)',MOTIVOS.map(m=>[m,m||'—']),e.motivo_resultado||'')}${fld('vencedor','Vencedor (resultado)',e.vencedor)}${fld('valor_vencedor','Valor vencedor (R$)',e.valor_vencedor,'number')}
   <label class="w"><span>Observações</span><textarea name="obs">${esc(e.obs||'')}</textarea></label></div>
-  ${l?`<div class="tools" style="margin-top:14px"><button type="button" id="abrirCot">Abrir cotação desta licitação</button><button type="button" id="pecas">Impugnação, esclarecimento e recurso</button>${l.status==='ganha'?(CON.some(c=>c.licitacao_id===l.id)?`<button type="button" id="verCon">Ver contrato</button>`:`<button type="button" class="pri" id="criarCon">Criar contrato</button>`):''}</div><section id="ck">${vChecklist(l)}</section>`:'<p class="note">Salve a licitação para montar o checklist de documentos.</p>'}${acts(l)}`;
+  ${l?`<div class="tools" style="margin-top:14px"><button type="button" id="abrirCot">Abrir cotação desta licitação</button><button type="button" id="pecas">Impugnação, esclarecimento e recurso</button><button type="button" id="anDocs">Qualificação técnica dos concorrentes${AN.some(a=>a.licitacao_id===l.id)?' ('+AN.filter(a=>a.licitacao_id===l.id).length+')':''}</button>${l.status==='ganha'?(CON.some(c=>c.licitacao_id===l.id)?`<button type="button" id="verCon">Ver contrato</button>`:`<button type="button" class="pri" id="criarCon">Criar contrato</button>`):''}</div><section id="ck">${vChecklist(l)}</section>`:'<p class="note">Salve a licitação para montar o checklist de documentos.</p>'}${acts(l)}`;
   $('#dlg').showModal();
 }
 function vChecklist(l){
@@ -781,6 +880,9 @@ $('#frm').addEventListener('click',async ev=>{
   if(ev.target.id==='pdfPeca')return pdfPeca();
   if(ev.target.id==='criarCon'){const l=L.find(x=>x.id===editing.id);$('#dlg').close();novoContrato(l);return}
   if(ev.target.id==='verCon'){curCon=CON.find(c=>c.licitacao_id===editing.id).id;$('#dlg').close();location.hash='contrato';render();return}
+  if(ev.target.id==='anDocs'){openAnalise(L.find(x=>x.id===editing.id));return}
+  if(ev.target.id==='anRodar'){rodarAnalise();return}
+  {const e=ev.target.closest('[data-anrec]');if(e){recursoComAnalise(AN.find(a=>a.id===e.dataset.anrec));return}}
   if(ev.target.id==='abrirCot'){curLic=editing.id;$('#dlg').close();location.hash='cotacao';render();return}
   if(ev.target.id==='ler'){const b=ev.target;b.disabled=true;b.textContent='Lendo o edital… pode levar até 1 minuto';
     const {data,error}=await sb.functions.invoke('analisar-edital',{body:{licitacao_id:editing.id}});
@@ -826,6 +928,7 @@ $('#main').addEventListener('click',async ev=>{
   if(t.id==='novaFat')return openGen('contrato_faturas',{contrato_id:curCon},'Nova nota fiscal',fatCampos());
   if(t.id==='novoAd')return openGen('contrato_aditivos',{contrato_id:curCon,tipo:'prazo'},'Novo aditivo',adCampos());
   if(t.dataset.pagar){const f=CFA.find(x=>x.id===t.dataset.pagar);t.disabled=true;await save('contrato_faturas',{id:f.id,pago_em:isoLocal(today()).slice(0,10),valor_pago:f.valor}).catch(()=>{});return}
+  {const e=t.closest('[data-dos]');if(e){abrirDossie(e.dataset.dos,e.dataset.nome);return}}
   {const e=t.closest('[data-con]');if(e){curCon=e.dataset.con;location.hash='contrato';render();return}}
   {const e=t.closest('[data-ord]');if(e)return openGen('contrato_ordens',{...COR.find(o=>o.id===e.dataset.ord)},'Editar empenho ou ordem',ordCampos())}
   {const e=t.closest('[data-fat]');if(e)return openGen('contrato_faturas',{...CFA.find(o=>o.id===e.dataset.fat)},'Editar nota fiscal',fatCampos())}
@@ -854,8 +957,8 @@ $('#main').addEventListener('click',async ev=>{
   const c=t.closest('[data-cert]');if(c){const x=C.find(y=>y.id===c.dataset.cert);if(x)openCert(x)}
 });
 $('#main').addEventListener('submit',async ev=>{
-  if(ev.target.id==='cq'){ev.preventDefault();const fd=new FormData(ev.target);CQ.texto=String(fd.get('texto')).trim();CQ.uf=fd.get('uf');CQ.meses=+fd.get('meses');return buscarConc()}
-  if(ev.target.id==='pq'){ev.preventDefault();const fd=new FormData(ev.target);PQ.texto=String(fd.get('texto')).trim();PQ.uf=fd.get('uf');return buscarPrecos()}
+  if(ev.target.id==='cq'){ev.preventDefault();const fd=new FormData(ev.target);CQ.texto=String(fd.get('texto')).trim();CQ.uf=fd.get('uf');CQ.tipo=fd.get('tipo')||'';CQ.meses=+fd.get('meses');return buscarConc()}
+  if(ev.target.id==='pq'){ev.preventDefault();const fd=new FormData(ev.target);PQ.texto=String(fd.get('texto')).trim();PQ.uf=fd.get('uf');PQ.tipo=fd.get('tipo')||'';if(!PQ.texto&&!PQ.tipo)return status('Escolha um tipo de serviço ou digite a descrição do item.');return buscarPrecos()}
   if(ev.target.id!=='ff')return;ev.preventDefault();
   const fd=new FormData(ev.target),antes=F.ufs.join();
   const f={empresa_id:EMP.id,palavras:String(fd.get('palavras')).trim(),valor_min:fd.get('valor_min')===''?0:+fd.get('valor_min'),ufs:fd.getAll('uf'),atualizado_em:new Date().toISOString()};
@@ -874,8 +977,9 @@ $('#main').addEventListener('change',ev=>{
   if(s.dataset.up)uploadOrcamento(s);
   if(s.dataset.mg){const it=IT.find(i=>i.id===s.dataset.mg);const v=s.value===''?null:+s.value;it.margem=v;sb.from('itens').update({margem:v}).eq('id',it.id).then(({error})=>error&&err(error,'salvar a margem do item'));render()}
   if(s.id==='vdes'){verDesc=s.checked;render()}
+  if(s.id==='opTipo'){opTipo=s.value;render()}
 });
-$('#main').addEventListener('input',ev=>{if(ev.target.id==='q'){q=ev.target.value;render()}});
+$('#main').addEventListener('input',ev=>{if(ev.target.id==='q'){q=ev.target.value;render()}if(ev.target.id==='opTxt'){opTxt=ev.target.value;render()}});
 addEventListener('hashchange',render);
 
 /* ---------- login e empresa ---------- */
